@@ -8,13 +8,14 @@ A static site (HTML, CSS and ES modules, no framework) hosted on Vercel.
 
 ## Build and deploy
 
+Every push to `main` builds the site and deploys it to Vercel (`.github/workflows/deploy.yml`). It needs the repository secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`.
+
+To build locally:
+
 ```sh
 python3 -I scripts/build_data.py    # data/ -> site/data/
 python3 -I scripts/build_pages.py   # one page per film -> site/film/
-rsync -a --delete site/ /tmp/ratings-deploy/ && cd /tmp/ratings-deploy && vercel deploy --prod
 ```
-
-The deploy runs from a copy because Vercel blocks a deploy from this git folder unless the commit author is linked to the Vercel account.
 
 ## Trailers
 

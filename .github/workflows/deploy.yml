@@ -1,0 +1,39 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; the newest push goes out last.
+concurrency:
+  group: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          python3 scripts/build_data.py
+          python3 scripts/build_pages.py
+
+      - name: Deploy
+        if: github.ref == 'refs/heads/main'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          # Deploy from a copy without .git: Vercel blocks commits by authors it does not know.
+          cp -r site "$RUNNER_TEMP/deploy"
+          cd "$RUNNER_TEMP/deploy"
+          npx --yes vercel@65.2.0 deploy --prod --yes --archive=tgz --token="$VERCEL_TOKEN"
