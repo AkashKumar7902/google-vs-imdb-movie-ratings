@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The 1200x630 link-preview card, saved as site/og.png. -->
+<style>
+@font-face { font-family: "League Gothic"; src: url("/fonts/league-gothic-latin.woff2") format("woff2"); }
+@font-face { font-family: "Bevan"; src: url("/fonts/bevan-latin.woff2") format("woff2"); }
+@font-face { font-family: "Archivo Narrow"; src: url("/fonts/archivo-narrow-latin.woff2") format("woff2"); font-weight: 400 700; }
+:root { --paper: oklch(92% 0.028 88); --ink: oklch(18% 0.01 50); --accent: oklch(51% 0.19 33); }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { width: 1200px; height: 630px; overflow: clip; background: var(--paper); color: var(--ink); padding: 40px 56px 0; }
+h1 { font: 92px/1.1 "Bevan"; text-align: center; white-space: nowrap; }
+h1 b { font-weight: 400; color: var(--accent); }
+h1 small { font: 700 34px "Archivo Narrow"; margin: 0 20px; vertical-align: 16px; }
+.rule { height: 6px; background: var(--ink); margin-top: 22px; }
+.pairs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 40px; }
+.pair { display: flex; align-items: flex-end; justify-content: center; gap: 16px; height: 374px; }
+.pair + .pair { border-left: 6px solid var(--ink); }
+img { width: 236px; height: 354px; object-fit: cover; margin-bottom: 0; }
+.col { width: 104px; text-align: center; font: 700 28px "Archivo Narrow"; }
+.col p { font: 82px/1 "League Gothic"; white-space: nowrap; margin-bottom: 8px; }
+.col p i { font-style: normal; font-size: 38px; }
+.col div { background: currentColor; }
+.col span { display: block; height: 36px; line-height: 36px; }
+.g { color: var(--accent); }
+.pair img { margin-bottom: 36px; }
+</style>
+<h1><b>Google</b> <small>vs</small> IMDb</h1>
+<div class="rule"></div>
+<div class="pairs">
+  <div class="pair">
+    <img src="https://upload.wikimedia.org/wikipedia/en/a/ae/Scooby-Doo_poster.jpg" alt="">
+    <div class="col"><p>5.3<i>/10</i></p><div style="height:38px"></div><span>IMDb</span></div>
+    <div class="col g"><p>4.6<i>/5</i></p><div style="height:230px"></div><span>Google</span></div>
+  </div>
+  <div class="pair">
+    <img src="https://upload.wikimedia.org/wikipedia/en/4/4a/Oppenheimer_%28film%29.jpg" alt="">
+    <div class="col"><p>8.3<i>/10</i></p><div style="height:250px"></div><span>IMDb</span></div>
+    <div class="col g"><p>3.6<i>/5</i></p><div style="height:64px"></div><span>Google</span></div>
+  </div>
+</div>

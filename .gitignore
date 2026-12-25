@@ -1,0 +1,14 @@
+# generated: python3 -I scripts/build_pages.py
+site/film/
+
+# local only
+proto/
+research/
+.hallmark/
+scripts/shoot.sh
+scripts/shot.mjs
+data/sample_urls.txt
+.vercel
+.env*
+__pycache__/
+.DS_Store
