@@ -1,6 +1,6 @@
 // The filter bar. Each button's label is its state; the same panels stack in a sheet
 // when the bar is narrow.
-import { DB, SORTS, LENGTHS, SOURCES, FULL, EVEN, filtered, squeeze, find, slug, studioNames } from './data.js';
+import { DB, SORTS, LENGTHS, SOURCES, HOUSES, FULL, EVEN, filtered, squeeze, find, slug, studioNames } from './data.js';
 import { $, $$, esc, nf, icon, films } from './ui.js';
 import { S, CLEAR, anyFilter } from './state.js';
 
@@ -130,8 +130,10 @@ const NAMES = { len: 'Length', mix: 'Weights', imdb: 'IMDb score', lb: 'Letterbo
 const sortPanel = () => `<div class="checks">${SORTS.map(([v, t]) => `<label class="check"><input type="radio" name="sheet-sort" data-seg="sort" data-k="sort:${v}" value="${v}"${S.sort === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
 
 function paintBar(total) {
-  const on = FACETS.filter(f => f.on()).length + (S.q ? 1 : 0) + (S.cast ? 1 : 0);
+  const on = FACETS.filter(f => f.on()).length + (S.house ? 1 : 0) + (S.q ? 1 : 0) + (S.cast ? 1 : 0);
+  const house = HOUSES.find(([k]) => k === S.house)[1];
   const tokens = [
+    S.house ? `<button type="button" class="token" data-drop="house" data-k="t:house" aria-label="Show all films, not only ${house}"><span>${house}</span>${icon('x', 14)}</button>` : '',
     S.q ? `<button type="button" class="token" data-drop="q" data-k="t:q" aria-label="Remove search ${esc(S.q)}"><span>“${esc(S.q)}”</span>${icon('x', 14)}</button>` : '',
     S.cast ? `<button type="button" class="token" data-drop="cast" data-k="t:cast" aria-label="Remove ${esc(S.cast)}"><span>${esc(S.cast)}</span>${icon('x', 14)}</button>` : '',
   ].join('');
@@ -187,7 +189,7 @@ function paintSheet(found) {
   const top = body.scrollTop;
   const keep = sheet.contains(document.activeElement) ? document.activeElement.dataset.k : null;
   const clear = $('.fsheet-clear', sheet), onClear = document.activeElement === clear;
-  body.innerHTML = (S.view === 'split' ? '' : `<fieldset><legend>Sort</legend>${sortPanel()}${S.sort === 'mix' ? mixPanel('sheet') : ''}</fieldset>`)
+  body.innerHTML = `<fieldset><legend>Films from</legend>${segmented('house', HOUSES, S.house, 'sheet')}</fieldset>` + (S.view === 'split' ? '' : `<fieldset><legend>Sort</legend>${sortPanel()}${S.sort === 'mix' ? mixPanel('sheet') : ''}</fieldset>`)
     + FACETS.map(f => `<fieldset><legend>${NAMES[f.key] || f.name}</legend>${PANELS[f.key]('sheet')}</fieldset>`).join('');
   syncMix();
   body.scrollTop = top;

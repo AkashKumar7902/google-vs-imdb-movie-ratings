@@ -122,10 +122,12 @@ export function rankOf(sorted, v) {
 
 export const slug = g => g.toLowerCase();
 
+export const HOUSES = [['', 'All films'], ['hollywood', 'Hollywood'], ['bollywood', 'Bollywood']];
 export const LENGTHS = [['', 'Any'], ['90', 'Under 90 min'], ['120', 'Under 2 h'], ['long', '2 h or more']];
 const fitsLength = (rt, len) => rt != null && (len === 'long' ? rt >= 120 : rt < +len);
 
 export function matches(f, s, skip, want) {
+  if (s.house && (s.house === 'bollywood') !== !!f.b) return false;
   if (skip !== 'g' && s.g.length && !f.g.some(g => s.g.includes(slug(g)))) return false;
   if (skip !== 'y' && s.y && (f.y < s.y[0] || f.y > s.y[1])) return false;
   if (skip !== 'len' && s.len && !fitsLength(f.rt, s.len)) return false;
@@ -191,7 +193,7 @@ function mix(f, w) {
 }
 
 const byTitle = new Intl.Collator('en', { numeric: true });
-export const SORTS = [['popular', 'Popular'], ['mix', 'My weights'], ['newest', 'Newest'], ['az', 'A to Z'], ['split', 'Most split']];
+export const SORTS = [['popular', 'Popular'], ['mix', 'My weights'], ['ratings', 'Most Google ratings'], ['newest', 'Newest'], ['az', 'A to Z'], ['split', 'Most split']];
 
 export function ordered(s) {
   let list = filtered(s);
@@ -205,6 +207,9 @@ export function ordered(s) {
       });
       break;
     }
+    case 'ratings':
+      list.sort((a, b) => ((b.gv || 0) - (a.gv || 0)) || (a.n - b.n));
+      break;
     case 'newest':
       list.sort((a, b) => (b.y - a.y) || (a.n - b.n));
       break;

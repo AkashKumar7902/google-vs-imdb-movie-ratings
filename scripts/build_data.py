@@ -9,6 +9,7 @@ read-only. Cached inputs (see research/data-notes.md):
   data/posters.json         scripts/fetch_posters.py
   data/trailers.json        scripts/fetch_trailers.py
   data/letterboxd.json      scripts/extract_letterboxd.py
+  data/bollywood.json       scripts/fetch_bollywood.py
 """
 import difflib
 import json
@@ -388,6 +389,7 @@ def main():
     posters = load('posters.json')
     trailers = load('trailers.json')
     letterboxd = load('letterboxd.json')
+    bollywood = load('bollywood.json')
     stats = Counter(rows=len(rows))
 
     # IMDb films by normalised title, with votes.
@@ -491,6 +493,27 @@ def main():
         if page:
             about[year][real_id]['l'] = page  # page name on letterboxd.com
 
+    # Bollywood films carry b: 1. A few were in the database already.
+    for f in films:
+        if f['id'] in bollywood:
+            f['b'] = 1
+    listed = {f['id'] for f in films}
+    for tid, r in sorted(bollywood.items()):
+        if tid in listed:
+            continue
+        lr, lv, page = letterboxd[tid]
+        films.append({
+            'id': tid, 't': r['t'], 'y': r['y'],
+            'gr': None, 'gv': None, 'ir': r['ir'], 'iv': r['iv'], 'lr': lr, 'lv': lv, 'gp': None, 'ip': None,
+            'g': r['g'], 's': [STUDIO_ALIAS.get(s, s) for s in r['s']], 'c': r['c'], 'rt': r['rt'],
+            'p': r['p'], 'pw': r['pw'], 'ph': r['ph'], 'b': 1,
+        })
+        summary = tidy(r['x'].strip())
+        shown = premise(summary, r['y'])
+        about[r['y']][tid] = {'x': shown, 'w': r['w'], 'ot': original_title(r['t'], r['ot']), 'l': page}
+        if ' '.join(shown.split()) != ' '.join(summary.split()):
+            about[r['y']][tid]['a'] = summary
+
     ids = [f['id'] for f in films]
     if len(ids) != len(set(ids)):
         sys.exit('duplicate ids in export')
@@ -521,6 +544,7 @@ def main():
             json.dump(dict(sorted(about[year].items())), fh, **dump)
 
     stats['films exported'] = len(films)
+    stats['Bollywood'] = sum('b' in f for f in films)
     stats['with google rating'] = sum(f['gr'] is not None for f in films)
     stats['with IMDb rating'] = sum(f['ir'] is not None for f in films)
     stats['with Letterboxd rating'] = sum(f['lr'] is not None for f in films)

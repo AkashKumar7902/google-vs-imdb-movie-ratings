@@ -1,6 +1,6 @@
 # Google vs IMDb movie ratings
 
-Where Google viewers and IMDb voters disagree: 6,360 films from 2000 to 2024, with both ratings, Letterboxd ratings, posters, cast and studios.
+Where Google viewers and IMDb voters disagree: 7,663 films from 2000 to 2024, Hollywood and Bollywood, with both ratings, Letterboxd ratings, posters, cast and studios.
 
 **https://google-vs-imdb-movie-ratings.vercel.app**
 
@@ -39,13 +39,24 @@ python3 scripts/extract_letterboxd.py films.parquet   # needs pyarrow; then buil
 
 "My weights" orders the films by all three scores, each given a weight from 0 to 50 (`?sort=mix&w=IMDb-Letterboxd-Google`). Each score counts by its distance from the average for its source, in standard deviations, because the three scales are used differently. A film without one of the scores gets a cautious guess from its others, and films with few votes follow the rest. See `mix` in `site/js/data.js`.
 
+## Bollywood
+
+`data/bollywood.json` holds the Hindi films made in India, 2000 to 2024, and is committed as well. To redo it, download `title.basics.tsv.gz` and `title.ratings.tsv.gz` from https://datasets.imdbws.com/ into a folder and run:
+
+```sh
+python3 scripts/fetch_bollywood.py films.parquet <that folder> <work dir>   # about 6 minutes; Wikipedia limits the pace
+python3 scripts/extract_letterboxd.py films.parquet                         # then build again
+```
+
+They have no Google ratings: the database holds none for them. Every other film counts as Hollywood.
+
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
 | `site/` | The deployed site |
 | `data/movie_reviews.db` | Source database (ratings as of January 2025) |
-| `data/*.json` | Cached IMDb records, poster links and trailer ids used by the build |
+| `data/*.json` | Cached IMDb records, Letterboxd ratings, Bollywood films, poster links and trailer ids used by the build |
 | `scripts/` | Data export, page generator and the link-preview card |
 
 ## Sources

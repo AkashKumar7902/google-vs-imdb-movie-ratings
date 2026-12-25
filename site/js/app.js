@@ -1,4 +1,4 @@
-import { DB, EVEN, load, loadCredits, respell, ordered, filtered } from './data.js';
+import { DB, EVEN, HOUSES, load, loadCredits, respell, ordered, filtered } from './data.js';
 import { $, $$, icon, DISPLAY } from './ui.js';
 import { S, read, href, listKey, CLEAR } from './state.js';
 import { initWall, showWall, refreshWall, settle, mark, holdPlace, focusFilm, focusShown, current } from './wall.js';
@@ -27,6 +27,7 @@ function render() {
   root.dataset.view = S.view;
   $('h1').textContent = split ? 'Google vs IMDb' : 'Find a film';
   $('#marquee').hidden = split;
+  $$('.house input').forEach(r => { r.checked = r.value === S.house; });
   $('#films').hidden = split;
   $('#split').hidden = !split;
   if (changedView) root.classList.toggle('past-marquee', false);
@@ -195,7 +196,8 @@ function closeFinder() { if (finder.open) finder.close(); }
 const field = (name, extra = '') => `<input type="search" name="${name}" placeholder="Title or actor" aria-label="Search by title or actor" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"${extra}>`;
 
 function buildSearch() {
-  $('#marquee').innerHTML = `${double()}<div class="seek combo">${icon('search', 30)}${field('seek')}<div class="listbox" hidden></div></div>`;
+  $('#marquee').innerHTML = `${double()}<div class="ask"><div class="house" role="radiogroup" aria-label="Which films">${HOUSES.map(([v, t]) => `<label><input type="radio" name="house" value="${v}"><span>${t}</span></label>`).join('')}</div><div class="seek combo">${icon('search', 30)}${field('seek')}<div class="listbox" hidden></div></div></div>`;
+  $('.house').addEventListener('change', e => applyFilter({ house: e.target.value }));
   $('.head-end').innerHTML = `<div class="combo head-search">${field('head')}<div class="listbox" hidden></div></div><button type="button" class="ib search-open" aria-label="Search">${icon('search', 22)}</button>`;
   finder = document.createElement('dialog');
   finder.id = 'finder';
@@ -229,9 +231,9 @@ function buildSearch() {
 // Tab order follows the screen: on a phone the wordmark leads the masthead and the
 // search field sits above the double bill; on wider screens both come second.
 function arrange() {
-  const head = $('.head'), views = $('.views'), mark = $('.wordmark'), top = $('#marquee'), seek = $('#marquee .seek');
-  if (phone.matches) { head.prepend(mark, views); top.prepend(seek); }
-  else { head.prepend(views, mark); top.append(seek); }
+  const head = $('.head'), views = $('.views'), mark = $('.wordmark'), top = $('#marquee'), ask = $('.ask');
+  if (phone.matches) { head.prepend(mark, views); top.prepend(ask); }
+  else { head.prepend(views, mark); top.append(ask); }
 }
 
 function wire() {

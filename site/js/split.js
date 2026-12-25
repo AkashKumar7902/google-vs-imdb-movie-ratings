@@ -1,5 +1,5 @@
 // Google vs IMDb: a scoreline, the histogram, each side's champions, and who leans which way.
-import { DB, filtered, slug, LENGTHS } from './data.js';
+import { DB, filtered, slug, LENGTHS, HOUSES } from './data.js';
 import { $, $$, esc, nf, art, icon, share, films as plural, filmUrl } from './ui.js';
 import { S, CLEAR, href } from './state.js';
 import { createChart, sideOf, pair, spoken } from './chart.js';
@@ -38,6 +38,7 @@ function tally(list) {
 
 function title() {
   const parts = [];
+  if (S.house) parts.push(HOUSES.find(([k]) => k === S.house)[1]);
   if (S.q) parts.push(`“${S.q}”`);
   if (S.cast) parts.push(S.cast);
   parts.push(...S.studio);
@@ -71,7 +72,7 @@ function paintScore() {
   h.classList.toggle('is-longer', text.length > 30);
   $$('.preset', root).forEach((b, i) => b.setAttribute('aria-pressed', String(isNow({ ...NO_GROUP, ...PRESETS[i].patch }))));
   // A pressed group already names what is shown, unless years, length or a score narrow it.
-  h.classList.toggle('sr', !!$('.preset[aria-pressed="true"]', root) && !(S.y || S.len || S.imdb || S.lb || S.gr));
+  h.classList.toggle('sr', !!$('.preset[aria-pressed="true"]', root) && !(S.house || S.y || S.len || S.imdb || S.lb || S.gr));
 }
 
 function champion(f, lead) {
@@ -146,7 +147,7 @@ export function showSplit(list) {
   if (!presets.childElementCount) presets.innerHTML = buildPresets(); // needs cast and studios
   set = list.filter(f => f.gap != null);
   const key = set.map(f => f.n).join(',') + '|' + title();
-  const narrowing = JSON.stringify([S.y, S.len, S.imdb, S.lb, S.gr, S.by, S.cast, S.g, S.studio, S.q]);
+  const narrowing = JSON.stringify([S.house, S.y, S.len, S.imdb, S.lb, S.gr, S.by, S.cast, S.g, S.studio, S.q]);
   $('.split-none', root).hidden = set.length > 0;
   $('.split-body', root).hidden = !set.length;
   // Films there may be, only none with a Google score to set against IMDb's.

@@ -6,7 +6,7 @@ import { offerTrailer, closeTrailer } from './trailer.js';
 
 let sheet, body, hooks, shownId = '';
 const wide = matchMedia('(min-width: 900px)');
-const HOME_TITLE = 'Google vs IMDb movie ratings: 6,360 films, 2000 to 2024';
+const homeTitle = () => `Google vs IMDb movie ratings: ${nf(DB.films.length)} films, ${DB.years.join(' to ')}`;
 const filmTitle = f => {
   const who = [f.gr != null && 'Google', f.ir != null && 'IMDb', f.lr != null && 'Letterboxd'].filter(Boolean);
   const listed = [who.slice(0, -1).join(', '), who.at(-1)].filter(Boolean).join(' and ');
@@ -52,7 +52,7 @@ ${verdict(f)}
 <div class="film-about"><p class="summary is-loading" aria-busy="true"></p></div>
 <div class="film-people">${DB.ready ? people(f) : ''}</div>
 <p class="film-links"><a class="link" data-wiki hidden target="_blank" rel="noopener">Wikipedia</a><a class="link" href="https://www.imdb.com/title/${encodeURIComponent(f.id)}/" target="_blank" rel="noopener">IMDb page</a><a class="link" data-lb hidden target="_blank" rel="noopener">Letterboxd page</a></p>
-<p class="film-date">IMDb and Google scores from January 2025.${f.lr == null ? '' : ' Letterboxd scores from August 2026, collected by <a href="https://huggingface.co/datasets/titouann/letterboxd-140M-movies-ratings-2026" target="_blank" rel="noopener">Titouan Mokrani</a>.'}</p>`;
+<p class="film-date">${f.b && f.gr == null ? 'IMDb score from December 2026.' : 'IMDb and Google scores from January 2025.'}${f.lr == null ? '' : ' Letterboxd scores from August 2026, collected by <a href="https://huggingface.co/datasets/titouann/letterboxd-140M-movies-ratings-2026" target="_blank" rel="noopener">Titouan Mokrani</a>.'}</p>`;
 }
 
 // The text shown starts with the story (a.x); the whole of it (a.a), where that is
@@ -130,7 +130,7 @@ export function showFilm(f) {
 }
 
 export function hideFilm() {
-  document.title = HOME_TITLE;
+  document.title = homeTitle();
   closeTrailer();
   if (!sheet.open) return false;
   sheet.close();

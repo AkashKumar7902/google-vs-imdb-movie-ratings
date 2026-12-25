@@ -20,6 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 with open(os.path.join(ROOT, 'site', 'data', 'films.json'), encoding='utf-8') as fh:
     ids = {f['id'] for f in json.load(fh)['films']}
+with open(os.path.join(ROOT, 'data', 'bollywood.json'), encoding='utf-8') as fh:
+    ids |= set(json.load(fh))
 rows = pq.read_table(sys.argv[1], columns=[
     'imdb_id', 'letterboxd_rating', 'letterboxd_rating_count', 'film_slug']).to_pylist()
 

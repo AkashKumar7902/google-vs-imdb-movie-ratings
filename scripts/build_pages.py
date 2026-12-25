@@ -113,6 +113,8 @@ def main():
     years = [f['y'] for f in films]
     home = re.sub(r'[\d,]+ films from \d{4} to \d{4}',
                   '{:,} films from {} to {}'.format(len(films), min(years), max(years)), shell)
+    home = re.sub(r'[\d,]+ films, \d{4} to \d{4}',
+                  '{:,} films, {} to {}'.format(len(films), min(years), max(years)), home)
     home = re.sub(r'(property="og:image" content=")[^"]*(/og\.png")',
                   lambda m: m.group(1) + esc(base) + m.group(2), home)
     if home != shell:

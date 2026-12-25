@@ -1,7 +1,7 @@
 // Everything the page shows is written in the address.
-import { SORTS, LENGTHS, EVEN, FULL } from './data.js';
+import { SORTS, LENGTHS, HOUSES, EVEN, FULL } from './data.js';
 
-export const S = { view: 'films', q: '', cast: '', g: [], y: null, len: '', studio: [], imdb: 0, lb: 0, gr: '', sort: 'popular', w: EVEN, by: '', f: '' };
+export const S = { view: 'films', house: '', q: '', cast: '', g: [], y: null, len: '', studio: [], imdb: 0, lb: 0, gr: '', sort: 'popular', w: EVEN, by: '', f: '' };
 
 // Weights are written IMDb-Letterboxd-Google. Links from when a list was ordered by
 // one score alone give that score all of the weight.
@@ -10,6 +10,7 @@ const ALONE = { imdb: [FULL, 0, 0], google: [0, 0, FULL] };
 export function read() {
   const p = new URLSearchParams(location.search);
   S.view = p.get('view') === 'split' ? 'split' : 'films';
+  S.house = HOUSES.some(([k]) => k === p.get('from')) ? p.get('from') : '';
   S.q = p.get('q') || '';
   S.cast = p.get('cast') || '';
   S.g = (p.get('g') || '').split(',').filter(Boolean);
@@ -32,6 +33,7 @@ export function href(patch = {}) {
   const s = { ...S, ...patch };
   const p = new URLSearchParams();
   if (s.view === 'split') p.set('view', 'split');
+  if (s.house) p.set('from', s.house);
   if (s.q) p.set('q', s.q);
   if (s.cast) p.set('cast', s.cast);
   if (s.g.length) p.set('g', s.g.join(','));
@@ -48,6 +50,6 @@ export function href(patch = {}) {
   return (s.f ? `/film/${s.f}` : '/') + (q ? '?' + q : '');
 }
 
-export const listKey = () => JSON.stringify([S.q, S.cast, S.g, S.y, S.len, S.studio, S.imdb, S.lb, S.gr, S.sort, S.sort === 'mix' && S.w]);
-export const anyFilter = () => !!(S.q || S.cast || S.g.length || S.y || S.len || S.studio.length || S.imdb || S.lb || S.gr);
-export const CLEAR = { q: '', cast: '', g: [], y: null, len: '', studio: [], imdb: 0, lb: 0, gr: '' };
+export const listKey = () => JSON.stringify([S.house, S.q, S.cast, S.g, S.y, S.len, S.studio, S.imdb, S.lb, S.gr, S.sort, S.sort === 'mix' && S.w]);
+export const anyFilter = () => !!(S.house || S.q || S.cast || S.g.length || S.y || S.len || S.studio.length || S.imdb || S.lb || S.gr);
+export const CLEAR = { house: '', q: '', cast: '', g: [], y: null, len: '', studio: [], imdb: 0, lb: 0, gr: '' };
