@@ -8,8 +8,9 @@ let sheet, body, hooks, shownId = '';
 const wide = matchMedia('(min-width: 900px)');
 const HOME_TITLE = 'Google vs IMDb movie ratings: 6,360 films, 2000 to 2024';
 const filmTitle = f => {
-  const who = [f.gr != null && 'Google', f.ir != null && 'IMDb'].filter(Boolean);
-  return who.length ? `${f.t} (${f.y}): ${who.join(' and ')} rating${who.length > 1 ? 's' : ''}` : `${f.t} (${f.y}) | Google vs IMDb movie ratings`;
+  const who = [f.gr != null && 'Google', f.ir != null && 'IMDb', f.lr != null && 'Letterboxd'].filter(Boolean);
+  const listed = [who.slice(0, -1).join(', '), who.at(-1)].filter(Boolean).join(' and ');
+  return who.length ? `${f.t} (${f.y}): ${listed} rating${who.length > 1 ? 's' : ''}` : `${f.t} (${f.y}) | Google vs IMDb movie ratings`;
 };
 
 const runtime = m => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
@@ -23,8 +24,9 @@ function verdict(f) {
   };
   const out = [];
   if (f.ir != null) out.push(block('vb-i', 'IMDb', f.ir, 10, f.ip ?? rankOf(DB.sortedIr, f.ir), f.iv != null ? `${nf(f.iv)} votes` : ''));
+  if (f.lr != null) out.push(block('vb-l', 'Letterboxd', f.lr, 5, rankOf(DB.sortedLr, f.lr), `${nf(f.lv)} ratings`));
   if (f.gr != null) out.push(block('vb-g', 'Google', f.gr, 5, f.gp ?? rankOf(DB.sortedGr, f.gr), f.gv != null ? `${nf(f.gv)} ratings` : ''));
-  return out.length ? `<div class="verdict${out.length === 1 ? ' is-one' : ''}">${out.join('')}</div>` : '';
+  return out.length ? `<div class="verdict${['', ' is-one', '', ' is-three'][out.length]}">${out.join('')}</div>` : '';
 }
 
 const chips = (names, attr) => names.map(n => `<li><button type="button" class="link" data-${attr}="${esc(n)}">${esc(n)}</button></li>`).join('');
@@ -49,7 +51,8 @@ ${f.g.length ? `<ul class="film-genres">${f.g.map(g => `<li><button type="button
 ${verdict(f)}
 <div class="film-about"><p class="summary is-loading" aria-busy="true"></p></div>
 <div class="film-people">${DB.ready ? people(f) : ''}</div>
-<p class="film-links"><a class="link" data-wiki hidden target="_blank" rel="noopener">Wikipedia</a><a class="link" href="https://www.imdb.com/title/${encodeURIComponent(f.id)}/" target="_blank" rel="noopener">IMDb page</a><span class="film-date">Jan 2025</span></p>`;
+<p class="film-links"><a class="link" data-wiki hidden target="_blank" rel="noopener">Wikipedia</a><a class="link" href="https://www.imdb.com/title/${encodeURIComponent(f.id)}/" target="_blank" rel="noopener">IMDb page</a><a class="link" data-lb hidden target="_blank" rel="noopener">Letterboxd page</a></p>
+<p class="film-date">IMDb and Google scores from January 2025.${f.lr == null ? '' : ' Letterboxd scores from August 2026, collected by <a href="https://huggingface.co/datasets/titouann/letterboxd-140M-movies-ratings-2026" target="_blank" rel="noopener">Titouan Mokrani</a>.'}</p>`;
 }
 
 // The text shown starts with the story (a.x); the whole of it (a.a), where that is
@@ -63,6 +66,7 @@ async function summary(f) {
     if (shownId !== f.id) return;
     if (a?.ot) { const ot = $('.film-ot', body); ot.textContent = a.ot; ot.hidden = false; }
     if (a?.w) { const w = $('[data-wiki]', body); w.href = 'https://en.wikipedia.org/wiki/' + a.w; w.hidden = false; }
+    if (a?.l) { const l = $('[data-lb]', body); l.href = `https://letterboxd.com/film/${encodeURIComponent(a.l)}/`; l.hidden = false; }
     if (a?.v) offerTrailer($('.film-poster', body), a.v, f.t);
     story = { x: a?.x || '', all: a?.a || a?.x || '' };
     if (!story.x) { box.remove(); return; }

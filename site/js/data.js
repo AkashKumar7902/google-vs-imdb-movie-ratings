@@ -37,7 +37,7 @@ export function score(ix, { q, words }) {
   return words.length > 1 && words.every(w => find(ix, w) >= 0) ? 1 : 0;
 }
 
-export const DB = { films: [], byId: new Map(), genres: [], years: [2000, 2024], both: [], sortedIr: [], sortedGr: [], ready: false };
+export const DB = { films: [], byId: new Map(), genres: [], years: [2000, 2024], both: [], sortedIr: [], sortedLr: [], sortedGr: [], ready: false };
 
 async function json(url) {
   const res = await fetch(url);
@@ -57,6 +57,7 @@ export const load = () => (core ||= json('/data/films.json').then(({ films, genr
   DB.years = films.reduce((r, f) => [Math.min(r[0], f.y), Math.max(r[1], f.y)], [9999, 0]);
   DB.both = films.filter(f => f.gp != null);
   DB.sortedIr = DB.both.map(f => f.ir).sort((a, b) => a - b);
+  DB.sortedLr = DB.both.filter(f => f.lr != null).map(f => f.lr).sort((a, b) => a - b);
   DB.sortedGr = DB.both.map(f => f.gr).sort((a, b) => a - b);
 }));
 
@@ -130,6 +131,7 @@ export function matches(f, s, skip, want) {
   if (skip !== 'len' && s.len && !fitsLength(f.rt, s.len)) return false;
   if (skip !== 'studio' && s.studio.length && !f.s.some(x => s.studio.includes(x))) return false;
   if (skip !== 'imdb' && s.imdb && !(f.ir >= s.imdb)) return false;
+  if (skip !== 'lb' && s.lb && !(f.lr >= s.lb)) return false;
   if (skip !== 'gr' && s.gr) {
     if (f.gr == null) return false;
     if (s.gr !== 'rated' && !(f.gr >= +s.gr)) return false;
@@ -146,19 +148,63 @@ export function filtered(s, skip) {
   return DB.films.filter(f => matches(f, s, skip, want));
 }
 
-const num = v => (v == null ? -1 : v);
+// The three audiences, in the order they are always shown; weights are held in this
+// order too. Under `solid` votes a score is too thin to lead the list. `guess` is how
+// much of a film's lead on the other two scores this one usually shares (measured on
+// the films that have all three).
+export const SOURCES = [
+  { key: 'i', name: 'IMDb', scale: 10, value: 'ir', count: 'iv', solid: 5000, guess: 0.9 },
+  { key: 'l', name: 'Letterboxd', scale: 5, value: 'lr', count: 'lv', solid: 1000, guess: 0.9 },
+  { key: 'g', name: 'Google', scale: 5, value: 'gr', count: 'gv', solid: 100, guess: 0.6 },
+];
+export const FULL = 50; // the most weight a score can be given
+export const EVEN = [25, 25, 25];
+
+// How far each score of a film sits from the average for its source, in standard
+// deviations: 4.5 out of 5 is common on Google and rare on Letterboxd.
+let spread;
+function leads(f) {
+  spread ||= SOURCES.map(s => {
+    const all = DB.films.map(x => x[s.value]).filter(v => v != null);
+    const mean = all.reduce((t, v) => t + v, 0) / all.length;
+    return [mean, Math.sqrt(all.reduce((t, v) => t + (v - mean) ** 2, 0) / all.length)];
+  });
+  return (f._l ||= SOURCES.map((s, i) => (f[s.value] == null ? null : (f[s.value] - spread[i][0]) / spread[i][1])));
+}
+
+// One score from the three, by weight. A cautious guess from the others stands in for a
+// score the film lacks. `tier` is 2 where over half of the weight rests on
+// well-voted scores, 1 where any rests on a real one, else 0.
+function mix(f, w) {
+  const lead = leads(f), have = lead.filter(v => v != null);
+  if (!have.length) return { score: -Infinity, tier: 0 };
+  const usual = have.reduce((t, v) => t + v, 0) / have.length;
+  let sum = 0, sure = 0, real = 0, all = 0;
+  SOURCES.forEach((s, i) => {
+    all += w[i];
+    sum += w[i] * (lead[i] ?? usual * s.guess);
+    if (lead[i] == null) return;
+    real += w[i];
+    if (f[s.count] >= s.solid) sure += w[i];
+  });
+  return { score: Math.round((sum / all) * 1e9), tier: sure * 2 > all ? 2 : +(real > 0) }; // whole, so that ties are ties
+}
+
 const byTitle = new Intl.Collator('en', { numeric: true });
-export const SORTS = [['popular', 'Popular'], ['imdb', 'IMDb score'], ['google', 'Google score'], ['newest', 'Newest'], ['az', 'A to Z'], ['split', 'Most split']];
+export const SORTS = [['popular', 'Popular'], ['mix', 'My weights'], ['newest', 'Newest'], ['az', 'A to Z'], ['split', 'Most split']];
 
 export function ordered(s) {
   let list = filtered(s);
   switch (s.sort) {
-    case 'imdb': // thinly voted films follow the rest
-      list.sort((a, b) => ((b.iv >= 5000) - (a.iv >= 5000)) || (num(b.ir) - num(a.ir)) || (a.n - b.n));
+    case 'mix': { // films short of votes, or of the scores that weigh most, follow the rest
+      if (!s.w.some(Boolean)) break;
+      const by = new Map(list.map(f => [f, mix(f, s.w)]));
+      list.sort((a, b) => {
+        const x = by.get(a), y = by.get(b);
+        return (y.tier - x.tier) || (y.score === x.score ? 0 : y.score - x.score) || (a.n - b.n);
+      });
       break;
-    case 'google':
-      list.sort((a, b) => ((b.gr != null) - (a.gr != null)) || ((b.gv >= 100) - (a.gv >= 100)) || (num(b.gr) - num(a.gr)) || (a.n - b.n));
-      break;
+    }
     case 'newest':
       list.sort((a, b) => (b.y - a.y) || (a.n - b.n));
       break;

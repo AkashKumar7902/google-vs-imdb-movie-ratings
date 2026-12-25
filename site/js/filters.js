@@ -1,6 +1,6 @@
 // The filter bar. Each button's label is its state; the same panels stack in a sheet
 // when the bar is narrow.
-import { DB, SORTS, LENGTHS, filtered, squeeze, find, slug, studioNames } from './data.js';
+import { DB, SORTS, LENGTHS, SOURCES, FULL, EVEN, filtered, squeeze, find, slug, studioNames } from './data.js';
 import { $, $$, esc, nf, icon, films } from './ui.js';
 import { S, CLEAR, anyFilter } from './state.js';
 
@@ -16,6 +16,7 @@ const FACETS = [
   { key: 'len', name: 'Length', on: () => S.len, label: () => LENGTHS.find(([k]) => k === S.len)[1] },
   { key: 'studio', name: 'Studio', on: () => S.studio.length, label: () => brief(S.studio) },
   { key: 'imdb', name: 'IMDb', on: () => S.imdb, label: () => `IMDb ${S.imdb}+` },
+  { key: 'lb', name: 'Letterboxd', on: () => S.lb, label: () => `Letterboxd ${S.lb}+` },
   { key: 'gr', name: 'Google', on: () => S.gr, label: () => (S.gr === 'rated' ? 'Google rated' : `Google ${S.gr}+`) },
 ];
 
@@ -58,15 +59,73 @@ const studioPanel = () => `<input type="search" class="field" name="studio" data
 
 const segmented = (name, options, value, where) => `<div class="seg" role="radiogroup" aria-label="${name}">${options.map(([v, t]) => `<label><input type="radio" name="${where}-${name}" data-seg="${name}" data-k="${name}:${v}" value="${v}"${String(value) === String(v) ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
 
+// ---------- weights: how much each score counts towards the order ----------
+let draft = null, timer = 0, weighing = false;
+const before = [...EVEN]; // what a score goes back to when it is ticked again
+const weights = () => draft || S.w;
+const alone = i => SOURCES.map((_, j) => (i === j ? FULL : 0));
+const PRESETS = [['Even', EVEN], ...SOURCES.map((s, i) => [`${s.name} only`, alone(i)])];
+const parts = w => { const all = w[0] + w[1] + w[2]; return w.map(n => (all ? (n / all) * 100 : 0)); };
+// Which preset the weights amount to: 10-10-10 orders films just as 25-25-25 does.
+const presetOf = w => PRESETS.findIndex(([, p]) => parts(p).every((x, i) => Math.abs(x - parts(w)[i]) < 0.01));
+
+const mixPanel = where => `<div class="mix">${SOURCES.map((s, i) => `<div class="mix-row mix-${s.key}" data-row="${i}"><label class="check mix-name"><input type="checkbox" data-k="mc:${i}" data-count="${i}" aria-label="Count the ${s.name} score"><span>${s.name}</span></label><input type="range" min="0" max="${FULL}" step="1" data-k="mw:${i}" data-weight="${i}" aria-label="${s.name} weight"><output class="mix-num" aria-hidden="true"><b></b>/${FULL}</output></div>`).join('')}
+<div class="seg mix-presets" role="radiogroup" aria-label="Ready-made weights">${PRESETS.map(([name], i) => `<label><input type="radio" name="${where}-preset" data-k="mp:${i}" data-preset="${i}"><span>${name}</span></label>`).join('')}</div>
+<p class="mix-note"></p></div>`;
+
+// Set in place, so that a slider being dragged is never replaced under the finger.
+function syncMix() {
+  const w = weights(), share = parts(w), preset = presetOf(w);
+  for (const root of [pop, sheet]) {
+    $$('[data-row]', root).forEach((row, i) => {
+      const range = $('[data-weight]', row);
+      if (+range.value !== w[i]) range.value = w[i];
+      range.style.setProperty('--at', w[i] / FULL);
+      range.setAttribute('aria-valuetext', `${w[i]} out of ${FULL}, ${Math.round(share[i])}% of the order`);
+      $('[data-count]', row).checked = w[i] > 0;
+      $('.mix-num b', row).textContent = w[i];
+      row.classList.toggle('is-none', !w[i]);
+    });
+    $$('[data-preset]', root).forEach((r, i) => { r.checked = i === preset; });
+    const note = $('.mix-note', root);
+    if (note) note.textContent = share.some(Boolean) ? 'Each score counts by how far it is above or below its own average, so /10 and /5 compare fairly. Where a film lacks one, a cautious guess stands in.' : 'Give at least one score some weight.';
+  }
+  const key = $('.key', bar);
+  $$('.key-bar i', key).forEach((el, i) => { el.style.flexGrow = share[i]; });
+  key.setAttribute('aria-label', `Weights: ${SOURCES.map((s, i) => `${s.name} ${w[i]}`).join(', ')}`);
+}
+
+function flush() {
+  clearTimeout(timer);
+  timer = 0;
+  if (!draft) return;
+  const w = draft;
+  draft = null;
+  weighing = true;
+  apply({ sort: 'mix', w });
+  weighing = false;
+}
+
+// The numbers follow the finger; the films follow a few times a second.
+function weigh(w, now) {
+  draft = w;
+  syncMix();
+  if (now) flush();
+  else timer ||= setTimeout(flush, 150);
+}
+const withWeight = (i, n) => weights().map((x, j) => (j === i ? n : x));
+
 const PANELS = {
+  mix: mixPanel,
   g: genrePanel,
   y: yearPanel,
   len: where => segmented('len', LENGTHS, S.len, where),
   studio: studioPanel,
   imdb: where => segmented('imdb', [[0, 'Any'], [6, '6+'], [7, '7+'], [8, '8+']], S.imdb, where),
+  lb: where => segmented('lb', [[0, 'Any'], [3, '3+'], [3.5, '3.5+'], [4, '4+']], S.lb, where),
   gr: where => segmented('gr', [['', 'Any'], ['rated', 'Rated'], ['4', '4+'], ['4.5', '4.5+']], S.gr, where),
 };
-const NAMES = { len: 'Length', imdb: 'IMDb score', gr: 'Google score' };
+const NAMES = { len: 'Length', mix: 'Weights', imdb: 'IMDb score', lb: 'Letterboxd score', gr: 'Google score' };
 
 const sortPanel = () => `<div class="checks">${SORTS.map(([v, t]) => `<label class="check"><input type="radio" name="sheet-sort" data-seg="sort" data-k="sort:${v}" value="${v}"${S.sort === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
 
@@ -80,6 +139,10 @@ function paintBar(total) {
   $('.bar-tools', bar).innerHTML = `${tokens}${FACETS.map(f => `<button type="button" class="facet${f.on() ? ' is-on' : ''}" data-facet="${f.key}" data-k="f:${f.key}" aria-expanded="${open === f.key}" aria-haspopup="dialog"><span>${esc(f.on() ? f.label() : f.name)}</span>${icon('down', 14)}</button>`).join('')}
 <button type="button" class="facet facet-all${on ? ' is-on' : ''}" data-all data-k="all">Filters${on ? ` (${on})` : ''}</button>${anyFilter() ? '<button type="button" class="clear" data-clear data-k="clear">Clear</button>' : ''}`;
   $('.sort select', bar).value = S.sort;
+  const key = $('.key', bar);
+  key.classList.toggle('is-on', S.sort === 'mix');
+  key.setAttribute('aria-expanded', String(open === 'mix'));
+  syncMix();
   $('.sort', bar).classList.toggle('is-off', S.view === 'split');
   // With nothing to pick from, there is nothing to pick and no scores to name.
   bar.classList.toggle('is-none', !total);
@@ -93,11 +156,13 @@ function paintPop() {
   if (!open) { pop.hidden = true; return; }
   const btn = $(`[data-facet="${open}"]`, bar);
   if (!btn || !btn.offsetParent) return shut();
+  if (open === 'mix' && !pop.hidden && $('.mix', pop)) return; // kept up to date by syncMix
   const keep = pop.contains(document.activeElement) ? document.activeElement.dataset.k : null;
   pop.className = 'pop pop-' + open;
   pop.setAttribute('aria-label', NAMES[open] || FACETS.find(f => f.key === open).name);
   pop.innerHTML = PANELS[open]('pop');
   pop.hidden = false;
+  if (open === 'mix') syncMix();
   // Never past the foot of the screen.
   pop.style.maxHeight = '';
   const below = innerHeight - pop.getBoundingClientRect().top - 12;
@@ -116,14 +181,16 @@ function refocus(root, key) {
 
 function paintSheet(found) {
   if (!sheet.open) return;
+  $('.fsheet-show', sheet).textContent = `Show ${films(found)}`;
+  if (weighing) return;
   const body = $('.fsheet-body', sheet);
   const top = body.scrollTop;
   const keep = sheet.contains(document.activeElement) ? document.activeElement.dataset.k : null;
   const clear = $('.fsheet-clear', sheet), onClear = document.activeElement === clear;
-  body.innerHTML = (S.view === 'split' ? '' : `<fieldset><legend>Sort</legend>${sortPanel()}</fieldset>`)
+  body.innerHTML = (S.view === 'split' ? '' : `<fieldset><legend>Sort</legend>${sortPanel()}${S.sort === 'mix' ? mixPanel('sheet') : ''}</fieldset>`)
     + FACETS.map(f => `<fieldset><legend>${NAMES[f.key] || f.name}</legend>${PANELS[f.key]('sheet')}</fieldset>`).join('');
+  syncMix();
   body.scrollTop = top;
-  $('.fsheet-show', sheet).textContent = `Show ${films(found)}`;
   clear.hidden = !anyFilter();
   if (keep) refocus(sheet, keep);
   else if (onClear && clear.hidden) $('.fsheet-x', sheet).focus();
@@ -136,6 +203,8 @@ export function paintFilters(total, found = total) {
   paintSheet(found);
 }
 
+const expanded = () => $$('[data-facet]', bar).forEach(b => b.setAttribute('aria-expanded', String(b.dataset.facet === open)));
+
 export function shut() {
   if (!open) return;
   open = '';
@@ -145,9 +214,15 @@ export function shut() {
 
 function change(e) {
   const t = e.target;
-  if (t.dataset.genre) apply({ g: t.checked ? [...S.g, t.dataset.genre] : S.g.filter(x => x !== t.dataset.genre) });
+  if (t.dataset.weight) flush();
+  else if (t.dataset.count) {
+    const i = +t.dataset.count, now = weights()[i];
+    if (now) before[i] = now;
+    weigh(withWeight(i, t.checked ? before[i] : 0), true);
+  } else if (t.dataset.preset) weigh([...PRESETS[t.dataset.preset][1]], true);
+  else if (t.dataset.genre) apply({ g: t.checked ? [...S.g, t.dataset.genre] : S.g.filter(x => x !== t.dataset.genre) });
   else if (t.dataset.studio) apply({ studio: t.checked ? [...S.studio, t.dataset.studio] : S.studio.filter(x => x !== t.dataset.studio) });
-  else if (t.dataset.seg) apply({ [t.dataset.seg]: t.dataset.seg === 'imdb' ? +t.value : t.value });
+  else if (t.dataset.seg) apply({ [t.dataset.seg]: ['imdb', 'lb'].includes(t.dataset.seg) ? +t.value : t.value });
   else if (t.name === 'from' || t.name === 'to') {
     const [lo, hi] = DB.years;
     const box = t.closest('.range');
@@ -161,6 +236,7 @@ function change(e) {
 const setYears = (a, b) => apply({ y: a === DB.years[0] && b === DB.years[1] ? null : [a, b] });
 
 function input(e) {
+  if (e.target.dataset.weight) return weigh(withWeight(+e.target.dataset.weight, +e.target.value));
   if (e.target.name !== 'studio') return;
   studioQuery = e.target.value;
   $('.studio-list', e.currentTarget).innerHTML = studioList();
@@ -204,7 +280,7 @@ export function initFilters({ onApply, onPick }) {
   apply = onApply;
   pick = onPick;
   bar = $('#bar');
-  bar.innerHTML = `<div class="bar-in"><p class="key"><span class="key-i">IMDb <b>/10</b></span><span class="key-g">Google <b>/5</b></span></p><div class="bar-tools"></div><div class="bar-end"><label class="sort"><span class="sr">Sort</span><select name="sort">${SORTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>${icon('down', 14)}</label><button type="button" class="btn pick"></button><p class="count sr" aria-live="polite"></p></div></div><div class="pop" role="dialog" hidden></div>`;
+  bar.innerHTML = `<div class="bar-in"><button type="button" class="key" data-facet="mix" data-k="f:mix" aria-haspopup="dialog" aria-expanded="false" title="Set how much each score counts">${icon('mix', 20)}<span class="key-names">${SOURCES.map(s => `<span class="key-${s.key}">${s.name} <b>/${s.scale}</b></span>`).join('')}</span><span class="key-bar">${SOURCES.map(s => `<i class="key-${s.key}"></i>`).join('')}</span></button><div class="bar-tools"></div><div class="bar-end"><label class="sort"><span class="sr">Sort</span><select name="sort">${SORTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>${icon('down', 14)}</label><button type="button" class="btn pick"></button><p class="count sr" aria-live="polite"></p></div></div><div class="pop" role="dialog" hidden></div>`;
   pop = $('.pop', bar);
 
   sheet = document.createElement('dialog');
@@ -219,7 +295,7 @@ export function initFilters({ onApply, onPick }) {
       const key = facet.dataset.facet;
       open = open === key ? '' : key;
       studioQuery = '';
-      $$('[data-facet]', bar).forEach(b => b.setAttribute('aria-expanded', String(b.dataset.facet === open)));
+      expanded();
       paintPop();
       if (open && e.detail === 0) $('input,button', pop)?.focus();
       return;
@@ -236,7 +312,10 @@ export function initFilters({ onApply, onPick }) {
     if (drop) apply({ [drop.dataset.drop]: '' });
     if (e.target.closest('[data-clear]')) apply(CLEAR);
   });
-  $('.sort select', bar).addEventListener('change', e => apply({ sort: e.target.value }));
+  $('.sort select', bar).addEventListener('change', e => {
+    apply({ sort: e.target.value });
+    if (e.target.value === 'mix') { open = 'mix'; expanded(); paintPop(); }
+  });
   pop.addEventListener('change', change);
   pop.addEventListener('input', input);
   histogram(pop);

@@ -83,8 +83,8 @@ export function combobox(box, { onFilm, onPerson, onText, inline = false }) {
     }
     let n = 0, html = '';
     if (titles.length) {
-      html += '<div role="group" aria-label="Films" class="group"><div class="group-head" aria-hidden="true"><span>Films</span><i>IMDb</i><em>Google</em></div>' + titles.map(f =>
-        `<div role="option" id="${id}-${n++}" class="opt" data-film="${f.id}"><span class="opt-art">${f.p ? `<img src="${esc(f.p)}" width="${f.pw}" height="${f.ph}" alt="">` : ''}</span><span class="opt-name">${marked(f.t, want)}</span><span class="opt-year">${f.y}</span><i class="opt-i">${f.ir == null ? '' : one(f.ir)}</i><em class="opt-g">${f.gr == null ? '' : one(f.gr)}</em></div>`).join('') + '</div>';
+      html += '<div role="group" aria-label="Films" class="group"><div class="group-head" aria-hidden="true"><span>Films</span><i>IMDb</i><i class="head-l">Letterboxd</i><em>Google</em></div>' + titles.map(f =>
+        `<div role="option" id="${id}-${n++}" class="opt" data-film="${f.id}"><span class="opt-art">${f.p ? `<img src="${esc(f.p)}" width="${f.pw}" height="${f.ph}" alt="">` : ''}</span><span class="opt-name">${marked(f.t, want)}</span><span class="opt-year">${f.y}</span><i class="opt-i">${f.ir == null ? '' : one(f.ir)}</i><i class="opt-i opt-l">${f.lr == null ? '' : one(f.lr)}</i><em class="opt-g">${f.gr == null ? '' : one(f.gr)}</em></div>`).join('') + '</div>';
     }
     if (people.length) {
       html += '<div role="group" aria-label="People" class="group"><div class="group-head" aria-hidden="true"><span>People</span></div>' + people.map(p =>

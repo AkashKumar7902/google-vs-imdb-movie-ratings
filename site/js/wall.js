@@ -7,15 +7,15 @@ const MARGIN = 900; // how far above and below the screen rows are kept
 const AHEAD = 120; // below it before the reader scrolls, so a first visit loads few posters
 let scrolled = false;
 
-let wall, list = [], byYear = false;
+let wall, list = [], byYear = false, ranked = false;
 let rows = [], cols = 1, width = 0, drawn = new Map();
 let focusI = 0, openId = '', held = null;
 
-const label = f => `${f.t}, ${f.y}${f.ir == null ? '' : `, IMDb ${one(f.ir)} out of 10`}${f.gr == null ? '' : `, Google ${one(f.gr)} out of 5`}`;
+const label = f => `${f.t}, ${f.y}${f.ir == null ? '' : `, IMDb ${one(f.ir)} out of 10`}${f.lr == null ? '' : `, Letterboxd ${one(f.lr)} out of 5`}${f.gr == null ? '' : `, Google ${one(f.gr)} out of 5`}`;
 
 function tile(i) {
   const f = list[i], stop = i === focusI ? 0 : -1;
-  return `<div class="tile${f.id === openId ? ' is-open' : ''}" data-id="${f.id}"><a class="tile-link" href="${filmUrl(f.id)}${location.search}" data-open data-id="${f.id}" data-i="${i}" tabindex="${stop}" aria-label="${esc(label(f))}"><span class="tile-art">${art(f, { eager: i < 14 })}<span class="tile-name" aria-hidden="true">${esc(f.t)}<small>${f.y}</small></span></span><span class="sc" aria-hidden="true">${f.ir == null ? '' : `<b class="sc-i">${one(f.ir)}</b>`}${f.gr == null ? '' : `<b class="sc-g">${one(f.gr)}</b>`}</span></a>${keepButton(f, stop)}</div>`;
+  return `<div class="tile${f.id === openId ? ' is-open' : ''}" data-id="${f.id}"><a class="tile-link" href="${filmUrl(f.id)}${location.search}" data-open data-id="${f.id}" data-i="${i}" tabindex="${stop}" aria-label="${esc(label(f))}${ranked ? `, number ${i + 1} by your weights` : ''}"><span class="tile-art">${art(f, { eager: i < 14 })}<span class="tile-name" aria-hidden="true">${esc(f.t)}<small>${f.y}</small></span></span>${ranked ? `<span class="place" aria-hidden="true">${i + 1}</span>` : ''}<span class="sc" aria-hidden="true">${f.ir == null ? '' : `<b class="sc-i">${one(f.ir)}</b>`}${f.lr == null ? '' : `<b class="sc-l">${one(f.lr)}</b>`}${f.gr == null ? '' : `<b class="sc-g">${one(f.gr)}</b>`}</span></a>${keepButton(f, stop)}</div>`;
 }
 
 // Work out where every row sits without building any of them.
@@ -205,11 +205,12 @@ export function initWall() {
   });
 }
 
-export function showWall(next, { sort }) {
+export function showWall(next, { sort, w }) {
   // Tab can leave a year box for a poster just before the new years are applied.
   const had = wall.contains(document.activeElement);
   list = next;
   byYear = sort === 'newest';
+  ranked = sort === 'mix' && w.some(Boolean); // places by the reader's own weights
   focusI = 0;
   width = 0;
   wall.classList.remove('is-loading');

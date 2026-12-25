@@ -38,16 +38,19 @@ def scores(f):
     out = []
     if f['ir'] is not None:
         out.append('IMDb %.1f/10' % f['ir'])
+    if f['lr'] is not None:
+        out.append('Letterboxd %.1f/5' % f['lr'])
     if f['gr'] is not None:
         out.append('Google %.1f/5' % f['gr'])
     return ', '.join(out)
 
 
 def film_title(f, name):
-    who = [w for w, k in (('Google', 'gr'), ('IMDb', 'ir')) if f[k] is not None]
+    who = [w for w, k in (('Google', 'gr'), ('IMDb', 'ir'), ('Letterboxd', 'lr')) if f[k] is not None]
     if not who:
         return name + ' | Google vs IMDb movie ratings'
-    return '%s: %s rating%s' % (name, ' and '.join(who), 's' if len(who) > 1 else '')
+    listed = ' and '.join(filter(None, [', '.join(who[:-1]), who[-1]]))
+    return '%s: %s rating%s' % (name, listed, 's' if len(who) > 1 else '')
 
 
 def prop(kind, name, content):

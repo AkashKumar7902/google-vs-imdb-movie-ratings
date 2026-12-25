@@ -8,6 +8,7 @@ read-only. Cached inputs (see research/data-notes.md):
   data/google_backfill.json rows whose rating came from a lookup without the year
   data/posters.json         scripts/fetch_posters.py
   data/trailers.json        scripts/fetch_trailers.py
+  data/letterboxd.json      scripts/extract_letterboxd.py
 """
 import difflib
 import json
@@ -386,6 +387,7 @@ def main():
     backfill = {tuple(x) for x in load('google_backfill.json')}
     posters = load('posters.json')
     trailers = load('trailers.json')
+    letterboxd = load('letterboxd.json')
     stats = Counter(rows=len(rows))
 
     # IMDb films by normalised title, with votes.
@@ -464,9 +466,10 @@ def main():
 
         poster = posters.get(tid, {'p': '', 'w': 0, 'h': 0})
         title = TITLE_FIX.get(title, title)
+        lr, lv, page = letterboxd.get(real_id, (None, None, ''))
         films.append({
             'id': real_id, 't': title, 'y': year,
-            'gr': gr, 'gv': gv, 'ir': ir, 'iv': iv, 'gp': None, 'ip': None,
+            'gr': gr, 'gv': gv, 'ir': ir, 'iv': iv, 'lr': lr, 'lv': lv, 'gp': None, 'ip': None,
             'g': genres,
             's': clean_studios(r['production_company']),
             'c': clean_cast(r['cast']),
@@ -485,6 +488,8 @@ def main():
             about[year][real_id]['a'] = summary  # the whole text, when more is held back
         if real_id in trailers:
             about[year][real_id]['v'] = trailers[real_id]  # YouTube id of the trailer
+        if page:
+            about[year][real_id]['l'] = page  # page name on letterboxd.com
 
     ids = [f['id'] for f in films]
     if len(ids) != len(set(ids)):
@@ -518,6 +523,7 @@ def main():
     stats['films exported'] = len(films)
     stats['with google rating'] = sum(f['gr'] is not None for f in films)
     stats['with IMDb rating'] = sum(f['ir'] is not None for f in films)
+    stats['with Letterboxd rating'] = sum(f['lr'] is not None for f in films)
     stats['with both'] = len(both)
     stats['with poster'] = sum(bool(f['p']) for f in films)
     stats['with summary'] = sum(bool(v['x']) for y in about.values() for v in y.values())

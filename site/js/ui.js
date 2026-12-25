@@ -17,6 +17,7 @@ const paths = {
   down: '<path d="m6 9 6 6 6-6"/>',
   plus: '<path d="M12 4v16M4 12h16"/>',
   check: '<path d="m4 12.5 5 5L20 6.5"/>',
+  mix: '<path d="M2 7h20M2 17h20"/><path d="M15 5v4M8 15v4" stroke-width="5"/>',
   share: '<path d="M12 15V4M7.5 8 12 3.5 16.5 8M5 12v8h14v-8"/>',
 };
 export const icon = (name, size = 20) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true">${paths[name]}</svg>`;

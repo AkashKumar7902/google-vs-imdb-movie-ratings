@@ -1,6 +1,6 @@
 # Google vs IMDb movie ratings
 
-Where Google viewers and IMDb voters disagree: 6,360 films from 2000 to 2024, with both ratings, posters, cast and studios.
+Where Google viewers and IMDb voters disagree: 6,360 films from 2000 to 2024, with both ratings, Letterboxd ratings, posters, cast and studios.
 
 **https://google-vs-imdb-movie-ratings.vercel.app**
 
@@ -29,6 +29,16 @@ python3 -I scripts/match_trailers.py                        # one video per film
 
 `data/trailers-chosen.json` holds the videos picked by hand, and `data/trailers-rejected.json` lists videos that turned out to be for another film, dubbed or age-restricted.
 
+## Letterboxd ratings and weights
+
+`data/letterboxd.json` is committed too. To redo it, download `data/films.parquet` from the dataset named under Sources and run:
+
+```sh
+python3 scripts/extract_letterboxd.py films.parquet   # needs pyarrow; then build again
+```
+
+"My weights" orders the films by all three scores, each given a weight from 0 to 50 (`?sort=mix&w=IMDb-Letterboxd-Google`). Each score counts by its distance from the average for its source, in standard deviations, because the three scales are used differently. A film without one of the scores gets a cautious guess from its others, and films with few votes follow the rest. See `mix` in `site/js/data.js`.
+
 ## Layout
 
 | Path | What it holds |
@@ -40,4 +50,4 @@ python3 -I scripts/match_trailers.py                        # one video per film
 
 ## Sources
 
-Film summaries and posters come from Wikipedia (posters are loaded from Wikimedia and belong to their owners). IMDb ratings come from the [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/), which are for non-commercial use. Trailers are YouTube videos, found through [Wikidata](https://www.wikidata.org/) and YouTube search and matched by name. Fonts are under the SIL Open Font License.
+Film summaries and posters come from Wikipedia (posters are loaded from Wikimedia and belong to their owners). IMDb ratings come from the [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/), which are for non-commercial use. Letterboxd ratings (August 2026) come from [Letterboxd Ratings (145M)](https://huggingface.co/datasets/titouann/letterboxd-140M-movies-ratings-2026) by Titouan Mokrani, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use, with attribution. This site is not affiliated with Letterboxd. Trailers are YouTube videos, found through [Wikidata](https://www.wikidata.org/) and YouTube search and matched by name. Fonts are under the SIL Open Font License.

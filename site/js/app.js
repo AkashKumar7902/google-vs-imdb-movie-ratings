@@ -1,4 +1,4 @@
-import { DB, load, loadCredits, respell, ordered, filtered } from './data.js';
+import { DB, EVEN, load, loadCredits, respell, ordered, filtered } from './data.js';
 import { $, $$, icon, DISPLAY } from './ui.js';
 import { S, read, href, listKey, CLEAR } from './state.js';
 import { initWall, showWall, refreshWall, settle, mark, holdPlace, focusFilm, focusShown, current } from './wall.js';
@@ -255,7 +255,7 @@ function wire() {
     } else if (a.matches('.wordmark')) {
       e.preventDefault();
       shut();
-      go({ ...CLEAR, view: 'films', sort: 'popular', f: '' }, { push: true });
+      go({ ...CLEAR, view: 'films', sort: 'popular', w: EVEN, f: '' }, { push: true });
       scrollTo({ top: 0, behavior: 'instant' });
     }
   });
