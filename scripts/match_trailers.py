@@ -4,7 +4,7 @@
     python3 -I scripts/match_trailers.py
 
 Reads research/trailers/raw*.jsonl (from search_trailers.py), site/data/{films,credits}.json,
-data/imdb_titles.json, data/trailers-wikidata.json and data/trailers-rejected.json
+data/imdb_titles.json, data/trailers-wikidata.json, data/trailers-chosen.json and data/trailers-rejected.json
 (videos reviewed and found to be for another film). Writes data/trailers.json
 and, for review, research/trailers/picks.json. A video is taken only if its name
 reads as a trailer for exactly that film and YouTube says it can be embedded;
@@ -246,9 +246,15 @@ def main():
                 raise SystemExit('YouTube is not answering')
         return embeds[video]
 
+    # Videos picked by a person for films the rules could not settle.
+    with open(os.path.join(ROOT, 'data', 'trailers-chosen.json'), encoding='utf-8') as fh:
+        chosen_by_hand = json.load(fh)
+
     taken = set()  # (film, video) pairs lost to another film
 
     def pick(f):
+        if f['id'] in chosen_by_hand:
+            return f, {'video': chosen_by_hand[f['id']], 'source': 'chosen'}
         # linked to this exact film by hand
         if f['id'] in wikidata and (f['id'], wikidata[f['id']]) not in rejected | taken:
             return f, {'video': wikidata[f['id']], 'source': 'wikidata'}
@@ -272,7 +278,7 @@ def main():
                 for video, claims in uses.items():
                     if len(claims) < 2:
                         continue
-                    best = [f for f, c in claims if c.get('source') == 'wikidata']
+                    best = [f for f, c in claims if c.get('source') in ('chosen', 'wikidata')]
                     best = best or [f for f, c in claims if c.get('year_named')]
                     keep = best[0]['id'] if len(best) == 1 else None
                     for f, c in claims:

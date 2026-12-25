@@ -26,7 +26,7 @@ python3 scripts/search_trailers.py site/data/films.json research/trailers/raw.js
 python3 -I scripts/match_trailers.py                        # one video per film -> data/trailers.json
 ```
 
-`data/trailers-rejected.json` lists videos that turned out to be for another film, dubbed or age-restricted.
+`data/trailers-chosen.json` holds the videos picked by hand, and `data/trailers-rejected.json` lists videos that turned out to be for another film, dubbed or age-restricted.
 
 ## Layout
 
