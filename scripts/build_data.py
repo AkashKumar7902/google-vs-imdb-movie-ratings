@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export data/movie_reviews.db to site/data/{films.json,about/<year>.json}.
+"""Export data/movie_reviews.db to site/data/{films.json,credits.json,about/<year>.json}.
 
 Run: python3 -I scripts/build_data.py
 Stdlib only, no network, same output for the same inputs. The database is opened
@@ -7,6 +7,7 @@ read-only. Cached inputs (see research/data-notes.md):
   data/imdb_titles.json     scripts/extract_imdb.py
   data/google_backfill.json rows whose rating came from a lookup without the year
   data/posters.json         scripts/fetch_posters.py
+  data/trailers.json        scripts/fetch_trailers.py
 """
 import difflib
 import json
@@ -123,7 +124,11 @@ STUDIO_ALIAS = {
     'DreamWorks': 'DreamWorks Pictures',
     'STXfilms': 'STX Entertainment',
     'Fox Searchlight Pictures': 'Searchlight Pictures',
+    'MGM': 'Metro-Goldwyn-Mayer',
 }
+# Letters that do not decompose, as the site's search reads them.
+LETTERS = {'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'đ': 'd', 'ð': 'd', 'ł': 'l', 'þ': 'th',
+           'ı': 'i', '&': 'and'}
 STUDIO_JUNK = {'', '.', 'Inc', 'Inc.', 'LLC', '\\N', '(As F.H.E. Pictures)'}
 
 # A credit marker: everything up to the last one is writers or directors.
@@ -205,6 +210,158 @@ def original_title(title, ot):
     return ot
 
 
+# Summaries open on credits that repeat what the page already shows. The text
+# shown starts where the premise does; the full text stays one tap away. Where
+# no later start can be told apart, the whole summary is shown.
+ABBREVIATION = re.compile(
+    r'(?:\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|Mt|Lt|Col|Gen|Sgt|Capt|Rev|Prof|Fr|Gov|Sen|vs|v|No|Vol|Pt'
+    r'|Inc|Co|Ltd|Bros|Ft|Lil|feat|c|ca|approx)|\b[A-Z]|\.[A-Za-z])\.$')
+NEW_SENTENCE = re.compile(r'(?:The|It|Its|In|He|She|They|This|Set|A|An|When|After|As|Based|Starring)\s')
+SENTENCE_END = re.compile(r'(?<=[.!?])\s+(?=["“‘(]?[A-Z0-9])|(?<=[.!?]["”’)])\s+(?=["“‘(]?[A-Z0-9])|\n+')
+VERB = (r'(?:follows|tells|centers|centres|revolves|focuses|is set|takes place|depicts|chronicles'
+        r'|explores|concerns|deals with|is about|examines|portrays|recounts|details|documents)')
+SUBJECT = r'(?:it|the (?:film|movie|story|plot|narrative|documentary))'
+PREMISE = re.compile(
+    r'^(?:In (?:the|this) (?:film|movie|story|version)\b|Set (?:in|on|during|against|after|at|around)\b'
+    r'|The (?:plot|story|film\'s (?:plot|story))\b|Its (?:plot|story)\b)'
+    r'|\b' + SUBJECT + r'(?:,[^,]*,)?(?: itself| also| mainly| primarily| loosely)? ' + VERB + r'\b'
+    r'|\b(?:follows|following) (?:a|an|the story|the lives|the life|the adventures|two|three|four|five)\b'
+    r'|\btells the (?:true )?(?:story|tale)\b'
+    # a cast sentence that says what the part is carries the premise
+    r'|\b(?:stars?|starring|plays?)\b[^.]{0,90}?\bas (?:a|an|two|three) [^.]*?\bwho\b', re.I)
+# The first two sentences often say what the film is about in passing.
+IN_PASSING = re.compile(
+    r'\babout (?:a|an|two|three|four|five|(?:the )?(?:life|lives)|the (?:true )?story)\b'
+    r'|\babout (?:the )?[^.]*?\bwho\b'
+    r'|\b(?:that|which) ' + VERB + r'\b'
+    r'|\b(?:focus(?:es|ing) on|cent(?:ers|res|ering|ring) (?:on|around)|revolv(?:es|ing) around)\b', re.I)
+STUB = 100  # fewer characters left over than this is a stray remark, not a summary
+# A sentence that leans on the one before it cannot open the text.
+LEANS_BACK = re.compile(
+    r'^(?:He|She|They|His|Her|Their|Both|There|However|But|Soon|Later|Eventually|Together|This|These'
+    r'|Meanwhile|Along the way|The (?:two|pair|couple)|In doing so|As a result|(?:When|After|While) (?:he|she|they))\b')
+OPENER = re.compile(r'\b(?:is|was) (?:an? |the )(?:upcoming )?[^.]*?\b(?:film|movie|documentary|comedy|thriller|drama|feature)\b')
+FILM_IT = r'(?:It|The (?:film|movie)) '
+CREDIT_SENTENCE = re.compile(
+    r'^(?:' + FILM_IT + r'(?:also )?(?:stars|features|co-stars|premiered|opened|grossed|received|marks?'
+    r'|serves|had|won|earned|competed|was|has)\b'
+    r'|' + FILM_IT + r'is (?:(?:very|also|partly|partially) )?(?:loosely )?(?:based|inspired|adapted|titled|named)\b'
+    r'|' + FILM_IT + r'is (?:the )?[^.]*?\b(?:sequel|prequel|remake|installment|instalment|adaptation|directorial|collaboration|film in the)\b'
+    r'|Starring\b|Released\b|According to\b|(?:Written|Directed|Produced|Co-produced|Co-written|Shot|Filmed|Filming|Narrated|Featuring|Distributed)\b'
+    r'|Principal photography\b|(?:The )?[Ss]creenplay\b'
+    r'|The (?:film|movie)\'s (?:title|screenplay|score|soundtrack)\b'
+    r'|[^.]{0,60}\bcast\b'
+    r'|[^.]{0,90}\b(?:also )?(?:co-)?stars?(?: as| in|\.$)'
+    r'|[^.]{0,90}\bserves? as\b'
+    r'|[^.]*\b(?:(?:co-|executive )?producer|soundtrack|trailer|film debut|(?:producing|writing|directing) credits)\b)')
+
+
+def sentences(text):
+    out = []
+    for part in SENTENCE_END.split(text):
+        if not part:
+            continue
+        # one or two words are the tail of a name ("Franc. Reyes"), not a sentence
+        if out and (len(part.split()) < 3
+                    or ABBREVIATION.search(out[-1].rstrip('"”’)')) and not NEW_SENTENCE.match(part)):
+            out[-1] += ' ' + part
+        else:
+            out.append(part)
+    return out
+
+
+def premise(text, year):
+    """The summary from its first sentence about the story; where there is none,
+    the summary without its opening and credit sentences, and the whole of it
+    where that leaves next to nothing."""
+    s = sentences(text)
+    if not s:
+        return ''
+    opener = bool(OPENER.search(s[0]))
+    said = re.search(r'\b(?:is|was) an? ((?:19|20)\d\d)\b', s[0])
+    other_year = bool(said) and int(said.group(1)) != year
+    def reach_back(i):
+        while i and LEANS_BACK.search(s[i]):
+            i -= 1
+        return i
+
+    for found, among in ((PREMISE, s), (IN_PASSING, s[:2])):
+        for i, x in enumerate(among):
+            if found.search(x) and not (i == 0 and other_year):
+                i = reach_back(i)
+                return text if i == 0 else ' '.join(s[i:])
+    if not opener:
+        return text
+    kept = [i for i in range(1, len(s)) if not CREDIT_SENTENCE.search(s[i])]
+    if not kept:
+        return text
+    first = reach_back(kept[0])
+    if first == 0:
+        return text
+    rest = ' '.join(s[i] for i in sorted(set(kept) | set(range(first, kept[0]))))
+    return rest if len(rest) >= STUB else text
+
+
+# The export removed non-Latin spellings from summaries and left their punctuation.
+def tidy(text):
+    text = re.sub(r' (?:or|as) (?=,)', ' ', text)
+    text = re.sub(r' +(?=[,;])', '', text)
+    return re.sub(r' +\.(?![\w.])', '.', text)
+
+
+# One person or company spelled several ways (accents, spacing, punctuation,
+# capitals). The most used spelling wins, an accented one if it is used at least
+# half as much; these are the cases where that picks the wrong one.
+SPELLING = {
+    'Lakeith Stanfield': 'LaKeith Stanfield',
+    'Deobia Oparei': 'DeObia Oparei',
+    "Chris 'Ludacris' Bridges": 'Chris "Ludacris" Bridges',
+    'J.R. Bourne': 'JR Bourne',
+    'Jake LaBotz': 'Jake La Botz',
+    'Jessica Di Cicco': 'Jessica DiCicco',
+    'Shahrukh Khan': 'Shah Rukh Khan',
+    'Liu Yi Fei': 'Liu Yifei',
+    'K.d. lang': 'k.d. lang',
+    "Don 'D.C. Curry": "Don 'D.C.' Curry",
+    'Ralf Möeller': 'Ralf Moeller',
+    'Joanna García': 'JoAnna Garcia',
+    'Marcel Iureş': 'Marcel Iureș',
+    'TriBeCa Productions': 'Tribeca Productions',
+    '@radical.media': 'RadicalMedia',
+}
+
+
+def name_key(name):
+    """The site's search key (js/data.js). '+' counts too: BET+ is not BET."""
+    out = []
+    for ch in name:
+        if ch in "'\u2019" or unicodedata.combining(ch):
+            continue
+        c = LETTERS.get(ch.lower()) or unicodedata.normalize('NFKD', ch).lower()
+        out.append(re.sub(r'[^a-z0-9+]', '', c))
+    return ''.join(out)
+
+
+def one_spelling(films, field):
+    """Rewrite every film's names to one spelling each. Returns how many names had several."""
+    seen = defaultdict(Counter)
+    for f in films:
+        for n in f[field]:
+            seen[name_key(n)][n] += 1
+    canon, several = {}, 0
+    for spellings in seen.values():
+        near = [n for n, c in spellings.items() if 2 * c >= max(spellings.values())]
+        best = max(near, key=lambda n: (
+            sum(ch.isalpha() and not ch.isascii() for ch in n), spellings[n], n.count(' '), n))
+        best = next((SPELLING[n] for n in spellings if n in SPELLING), best)
+        several += len(spellings) > 1
+        for n in spellings:
+            canon[n] = best
+    for f in films:
+        f[field] = list(dict.fromkeys(canon[n] for n in f[field]))
+    return several
+
+
 def load(name):
     with open(os.path.join(ROOT, 'data', name), encoding='utf-8') as f:
         return json.load(f)
@@ -228,6 +385,7 @@ def main():
     imdb = load('imdb_titles.json')
     backfill = {tuple(x) for x in load('google_backfill.json')}
     posters = load('posters.json')
+    trailers = load('trailers.json')
     stats = Counter(rows=len(rows))
 
     # IMDb films by normalised title, with votes.
@@ -315,17 +473,25 @@ def main():
             'rt': int(rt) if rt is not None else None,
             'p': poster['p'], 'pw': poster['w'], 'ph': poster['h'],
         })
-        summary = '' if tid in NOT_ABOUT_FILM else (r['wiki_extract'] or '').strip()
+        summary = '' if tid in NOT_ABOUT_FILM else tidy((r['wiki_extract'] or '').strip())
         slug = WIKI_RENAMED.get(r['wiki_href'], r['wiki_href'] or '')
+        shown = premise(summary, year)
         about[year][real_id] = {
-            'x': summary,
+            'x': shown,
             'w': '' if slug == 'None' else slug,
             'ot': '' if wrong else original_title(title, r['originalTitle']),
         }
+        if ' '.join(shown.split()) != ' '.join(summary.split()):
+            about[year][real_id]['a'] = summary  # the whole text, when more is held back
+        if real_id in trailers:
+            about[year][real_id]['v'] = trailers[real_id]  # YouTube id of the trailer
 
     ids = [f['id'] for f in films]
     if len(ids) != len(set(ids)):
         sys.exit('duplicate ids in export')
+
+    stats['cast names with several spellings, merged'] = one_spelling(films, 'c')
+    stats['studio names with several spellings, merged'] = one_spelling(films, 's')
 
     both = [f for f in films if f['gr'] is not None and f['ir'] is not None]
     gp, ip = percentiles([f['gr'] for f in both]), percentiles([f['ir'] for f in both])
@@ -338,8 +504,13 @@ def main():
     shutil.rmtree(os.path.join(OUT, 'about'), ignore_errors=True)
     os.makedirs(os.path.join(OUT, 'about'))
     dump = dict(ensure_ascii=False, separators=(',', ':'))
+    # Cast and studios are two thirds of the bytes and the poster wall shows
+    # neither, so they are a second file, fetched after the films.
     with open(os.path.join(OUT, 'films.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'genres': genres, 'films': films}, fh, **dump)
+        core = [{k: v for k, v in f.items() if k not in ('c', 's')} for f in films]
+        json.dump({'genres': genres, 'films': core}, fh, **dump)
+    with open(os.path.join(OUT, 'credits.json'), 'w', encoding='utf-8') as fh:
+        json.dump({f['id']: [f['c'], f['s']] for f in films}, fh, **dump)
     for year in sorted(about):
         with open(os.path.join(OUT, 'about', '%d.json' % year), 'w', encoding='utf-8') as fh:
             json.dump(dict(sorted(about[year].items())), fh, **dump)
@@ -350,6 +521,7 @@ def main():
     stats['with both'] = len(both)
     stats['with poster'] = sum(bool(f['p']) for f in films)
     stats['with summary'] = sum(bool(v['x']) for y in about.values() for v in y.values())
+    stats['summary starts later than the source'] = sum('a' in v for y in about.values() for v in y.values())
     stats['with original title'] = sum(bool(v['ot']) for y in about.values() for v in y.values())
     stats['with cast'] = sum(bool(f['c']) for f in films)
     stats['with studio'] = sum(bool(f['s']) for f in films)

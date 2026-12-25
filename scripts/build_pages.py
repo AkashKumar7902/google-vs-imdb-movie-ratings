@@ -77,7 +77,9 @@ def page(shell, f, about, base):
         meta += prop('property', 'og:image:height', f['ph'])
     meta += prop('name', 'twitter:card', 'summary')
 
-    body = '<noscript><style>.marquee,.bar,.wall{display:none}</style><article class="noscript">'
+    # Shown to everyone until the app opens the film over the wall (and for good
+    # without scripts), so a shared link says what it is about at once.
+    body = '<article class="still" id="still">'
     if f['p']:
         body += '<img src="%s" width="%d" height="%d" alt="">' % (esc(f['p']), f['pw'], f['ph'])
     body += '<div><h2>%s</h2><p>%d</p>' % (esc(f['t']), f['y'])
@@ -85,7 +87,7 @@ def page(shell, f, about, base):
         body += '<p>%s</p>' % esc(scored)
     if summary:
         body += '<p>%s</p>' % esc(clip(summary, 600))
-    body += '<p><a href="/">All films</a></p></div></article></noscript>'
+    body += '<p><a href="/">All films</a></p></div></article>'
 
     out = META.sub(lambda _: meta, shell, count=1)
     return FILM.sub(lambda _: body, out, count=1)
@@ -135,8 +137,8 @@ def main():
     used = 0
     for folder, _, names in os.walk(SITE):
         for n in names:
-            used += os.stat(os.path.join(folder, n)).st_blocks * 512
-    print('%d film pages, largest %d bytes; site/ takes %.1f MB on disk' % (len(films), largest, used / 1e6))
+            used += os.stat(os.path.join(folder, n)).st_size
+    print('%d film pages, largest %d bytes; site/ holds %.1f MB' % (len(films), largest, used / 1e6))
     if used > 60e6:
         sys.exit('site/ is over 60 MB')
 

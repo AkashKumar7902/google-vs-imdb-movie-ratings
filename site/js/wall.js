@@ -4,6 +4,8 @@ import { keepButton } from './keep.js';
 
 const phone = matchMedia('(max-width: 699px)');
 const MARGIN = 900; // how far above and below the screen rows are kept
+const AHEAD = 120; // below it before the reader scrolls, so a first visit loads few posters
+let scrolled = false;
 
 let wall, list = [], byYear = false;
 let rows = [], cols = 1, width = 0, drawn = new Map();
@@ -49,6 +51,18 @@ function layout() {
   return true;
 }
 
+// Rows are rebuilt when the width changes; a focused poster or flag is handed on.
+function focused() {
+  const t = wall.contains(document.activeElement) && document.activeElement.closest('.tile');
+  return t ? { i: +t.firstElementChild.dataset.i, keep: document.activeElement.classList.contains('keep') } : null;
+}
+
+function refocus(was) {
+  if (!was) return;
+  const link = draw(was.i);
+  (was.keep ? link?.nextElementSibling : link)?.focus({ preventScroll: true });
+}
+
 function firstRowBelow(y) {
   let lo = 0, hi = rows.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m].y + rows[m].h < y) lo = m + 1; else hi = m; }
@@ -71,26 +85,51 @@ function build(k) {
   return el;
 }
 
+// Put a row in the wall, in order.
+function insert(k) {
+  if (drawn.has(k)) return false;
+  const el = build(k);
+  let after = null, at = Infinity;
+  for (const [j, other] of drawn) if (j > k && j < at) { at = j; after = other; }
+  wall.insertBefore(el, after);
+  drawn.set(k, el);
+  return true;
+}
+
+// The link of film i, its row drawn if need be.
+function draw(i) {
+  const k = rowOf(i);
+  if (k < 0) return null;
+  insert(k);
+  return $(`.tile-link[data-i="${i}"]`, wall);
+}
+
+// How far down the screen a poster can be seen: the tray covers the foot of it.
+function floor() {
+  const tray = $('.tray:not([hidden])');
+  return tray ? tray.getBoundingClientRect().top - 8 : innerHeight;
+}
+
+// Scroll as little as brings row k clear of the header above and the tray below.
+function reveal(k) {
+  const r = rows[k];
+  const y = wall.getBoundingClientRect().top + r.y, low = floor();
+  if (y < 130) scrollBy({ top: y - 140, behavior: 'instant' });
+  else if (y + r.h > low) scrollBy({ top: Math.min(y - 140, y + r.h - low + 12), behavior: 'instant' });
+}
+
 function paint() {
   if (!wall.offsetParent || !rows.length) return;
   const top = -wall.getBoundingClientRect().top;
   const first = firstRowBelow(top - MARGIN);
   let last = first;
-  while (last < rows.length && rows[last].y < top + innerHeight + MARGIN) last++;
+  while (last < rows.length && rows[last].y < top + innerHeight + (scrolled ? MARGIN : AHEAD)) last++;
   for (const [k, el] of drawn) {
     // The focused row stays, so that the keyboard does not lose its place.
     if ((k < first || k >= last) && !el.contains(document.activeElement)) { el.remove(); drawn.delete(k); }
   }
   let changed = false;
-  for (let k = first; k < last; k++) {
-    if (drawn.has(k)) continue;
-    const el = build(k);
-    let after = null, at = Infinity;
-    for (const [j, other] of drawn) if (j > k && j < at) { at = j; after = other; }
-    wall.insertBefore(el, after);
-    drawn.set(k, el);
-    changed = true;
-  }
+  for (let k = first; k < last; k++) changed = insert(k) || changed;
   if (changed && !$('.tile-link[tabindex="0"]', wall)) {
     const t = $('.tile-link', wall);
     if (t) { t.tabIndex = 0; t.nextElementSibling.tabIndex = 0; }
@@ -106,6 +145,7 @@ function relayout() {
   let item = -1, pos = 0;
   if (held && performance.now() - held.at < 1500) ({ item, pos } = held);
   held = null;
+  const was = focused();
   if (item < 0 && top < 0) {
     let k = firstRowBelow(120 - top);
     while (rows[k]?.year) k++;
@@ -117,12 +157,36 @@ function relayout() {
     if (k >= 0) scrollBy({ top: wall.getBoundingClientRect().top + rows[k].y - pos, behavior: 'instant' });
   }
   paint();
+  refocus(was);
+}
+export const settle = relayout;
+
+// Focus the poster of one film. With scroll, it is brought into view; without,
+// only a poster already on screen will do.
+export function focusFilm(id, scroll) {
+  const i = list.findIndex(f => f.id === id);
+  const k = i < 0 ? -1 : rowOf(i);
+  if (k < 0 || !wall.offsetParent) return false;
+  const y = wall.getBoundingClientRect().top + rows[k].y;
+  if (scroll) reveal(k);
+  else if (y + rows[k].h <= 0 || y >= innerHeight) return false;
+  focusI = i;
+  paint();
+  draw(i).focus({ preventScroll: true });
+  return true;
+}
+
+// Focus the first poster wholly on screen.
+export function focusShown() {
+  const link = $$('.tile-link', wall).find(a => a.getBoundingClientRect().top >= 130);
+  link?.focus({ preventScroll: true });
 }
 
 export function initWall() {
   wall = $('#wall');
   let waiting = false;
   addEventListener('scroll', () => {
+    scrolled = true;
     if (waiting) return;
     waiting = true;
     requestAnimationFrame(() => { waiting = false; paint(); });
@@ -142,6 +206,8 @@ export function initWall() {
 }
 
 export function showWall(next, { sort }) {
+  // Tab can leave a year box for a poster just before the new years are applied.
+  const had = wall.contains(document.activeElement);
   list = next;
   byYear = sort === 'newest';
   focusI = 0;
@@ -153,13 +219,16 @@ export function showWall(next, { sort }) {
   wall.textContent = '';
   rows = [];
   if (list.length && layout()) paint();
+  if (had) draw(0)?.focus({ preventScroll: true });
 }
 
 // Coming back to a wall that was hidden.
 export function refreshWall() {
   if (!list.length) return;
+  const was = focused();
   if (wall.clientWidth !== width) layout();
   paint();
+  refocus(was);
 }
 
 export function mark(id) {
@@ -176,7 +245,6 @@ export function holdPlace(id) {
     ? { item: +t.firstElementChild.dataset.i, pos: r.top, at: performance.now() } : null;
 }
 export const current = () => list;
-export const tileLink = id => $(`.tile-link[data-id="${CSS.escape(id)}"]`, wall);
 
 function keys(e) {
   const t = e.target.closest('.tile-link');
@@ -192,11 +260,8 @@ function keys(e) {
     next = rows[k] ? Math.min(rows[k].from + (i - rows[here].from), rows[k].to - 1) : i;
   }
   next = Math.max(0, Math.min(list.length - 1, next));
-  const r = rows[rowOf(next)];
-  const y = wall.getBoundingClientRect().top + r.y;
-  if (y < 130) scrollBy({ top: y - 140, behavior: 'instant' });
-  else if (y + r.h > innerHeight) scrollBy({ top: Math.min(y - 140, y + r.h - innerHeight + 12), behavior: 'instant' });
+  reveal(rowOf(next));
   focusI = next;
   paint();
-  $(`.tile-link[data-i="${next}"]`, wall)?.focus({ preventScroll: true });
+  draw(next)?.focus({ preventScroll: true });
 }

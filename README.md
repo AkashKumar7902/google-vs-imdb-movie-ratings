@@ -9,10 +9,13 @@ A static site (HTML, CSS and ES modules, no framework) hosted on Vercel.
 ## Build and deploy
 
 ```sh
+python3 -I scripts/fetch_trailers.py  # optional refresh of data/trailers.json
 python3 -I scripts/build_data.py    # data/ -> site/data/
 python3 -I scripts/build_pages.py   # one page per film -> site/film/
-cd site && vercel deploy --prod
+rsync -a --delete site/ /tmp/ratings-deploy/ && cd /tmp/ratings-deploy && vercel deploy --prod
 ```
+
+The deploy runs from a copy because Vercel blocks a deploy from this git folder unless the commit author is linked to the Vercel account.
 
 ## Layout
 
@@ -20,9 +23,9 @@ cd site && vercel deploy --prod
 | --- | --- |
 | `site/` | The deployed site |
 | `data/movie_reviews.db` | Source database (ratings as of January 2025) |
-| `data/*.json` | Cached IMDb records and poster links used by the build |
+| `data/*.json` | Cached IMDb records, poster links and trailer ids used by the build |
 | `scripts/` | Data export, page generator and the link-preview card |
 
 ## Sources
 
-Film summaries and posters come from Wikipedia (posters are loaded from Wikimedia and belong to their owners). IMDb ratings come from the [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/), which are for non-commercial use. Fonts are under the SIL Open Font License.
+Film summaries and posters come from Wikipedia (posters are loaded from Wikimedia and belong to their owners). IMDb ratings come from the [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/), which are for non-commercial use. Trailers are YouTube videos found through [Wikidata](https://www.wikidata.org/). Fonts are under the SIL Open Font License.

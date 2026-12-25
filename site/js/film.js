@@ -1,7 +1,8 @@
 // One film: a side bill on wide screens, the whole screen on a phone.
-import { DB, about, rankOf, slug } from './data.js';
-import { $, esc, nf, one, icon, art, fitted, share, filmUrl } from './ui.js';
+import { DB, about, rankOf, slug, loadCredits } from './data.js';
+import { $, $$, esc, nf, one, above, icon, art, fitted, share, filmUrl } from './ui.js';
 import { keepWide } from './keep.js';
+import { offerTrailer, closeTrailer } from './trailer.js';
 
 let sheet, body, hooks, shownId = '';
 const wide = matchMedia('(min-width: 900px)');
@@ -16,8 +17,10 @@ const runtime = m => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
 // One block per audience. The meter shows where the score ranks among films that
 // have both, which is what makes the two comparable.
 function verdict(f) {
-  const block = (cls, name, value, scale, pct, count) =>
-    `<div class="vb ${cls}" role="group" aria-label="${name} ${one(value)} out of ${scale}${count ? ', ' + count : ''}"><p class="vb-name">${name}</p><p class="vb-num"><b>${one(value)}</b><span>/${scale}</span></p>${count ? `<p class="vb-count">${count}</p>` : ''}<span class="vb-meter" aria-hidden="true"><i style="width:${pct.toFixed(1)}%"></i></span></div>`;
+  const block = (cls, name, value, scale, pct, count) => {
+    const over = above(pct);
+    return `<div class="vb ${cls}" role="group" aria-label="${name} ${one(value)} out of ${scale}${count ? ', ' + count : ''}, above ${over}% of films"><p class="vb-name">${name}</p><p class="vb-num"><b>${one(value)}</b><span>/${scale}</span></p>${count ? `<p class="vb-count">${count}</p>` : ''}<span class="vb-meter" aria-hidden="true"><i style="left:${over}%"></i></span><p class="vb-rank" aria-hidden="true">Above ${over}% of films</p></div>`;
+  };
   const out = [];
   if (f.ir != null) out.push(block('vb-i', 'IMDb', f.ir, 10, f.ip ?? rankOf(DB.sortedIr, f.ir), f.iv != null ? `${nf(f.iv)} votes` : ''));
   if (f.gr != null) out.push(block('vb-g', 'Google', f.gr, 5, f.gp ?? rankOf(DB.sortedGr, f.gr), f.gv != null ? `${nf(f.gv)} ratings` : ''));
@@ -45,9 +48,13 @@ ${f.g.length ? `<ul class="film-genres">${f.g.map(g => `<li><button type="button
 </div></div>
 ${verdict(f)}
 <div class="film-about"><p class="summary is-loading" aria-busy="true"></p></div>
-${people(f)}
+<div class="film-people">${DB.ready ? people(f) : ''}</div>
 <p class="film-links"><a class="link" data-wiki hidden target="_blank" rel="noopener">Wikipedia</a><a class="link" href="https://www.imdb.com/title/${encodeURIComponent(f.id)}/" target="_blank" rel="noopener">IMDb page</a><span class="film-date">Jan 2025</span></p>`;
 }
+
+// The text shown starts with the story (a.x); the whole of it (a.a), where that is
+// more, is one tap away.
+let story = {};
 
 async function summary(f) {
   const box = $('.film-about', body);
@@ -56,39 +63,60 @@ async function summary(f) {
     if (shownId !== f.id) return;
     if (a?.ot) { const ot = $('.film-ot', body); ot.textContent = a.ot; ot.hidden = false; }
     if (a?.w) { const w = $('[data-wiki]', body); w.href = 'https://en.wikipedia.org/wiki/' + a.w; w.hidden = false; }
-    if (!a?.x) { box.remove(); return; }
-    box.innerHTML = `<p class="summary is-clamped">${esc(a.x)}</p>`;
+    if (a?.v) offerTrailer($('.film-poster', body), a.v, f.t);
+    story = { x: a?.x || '', all: a?.a || a?.x || '' };
+    if (!story.x) { box.remove(); return; }
+    box.innerHTML = `<p class="summary is-clamped" tabindex="-1">${esc(story.x)}</p>`;
     const p = box.firstElementChild;
-    if (p.scrollHeight > p.clientHeight + 4) box.insertAdjacentHTML('beforeend', '<button type="button" class="link summary-more" aria-expanded="false">More</button>');
+    if (story.all !== story.x || p.scrollHeight > p.clientHeight + 4) box.insertAdjacentHTML('beforeend', `<button type="button" class="link summary-more" aria-expanded="false">More</button>`);
   } catch {
     if (shownId !== f.id) return;
-    box.innerHTML = '<p class="summary">The summary did not load. <button type="button" class="link" data-retry>Try again</button></p>';
+    box.innerHTML = '<p class="summary" tabindex="-1">The summary did not load. <button type="button" class="link" data-retry>Try again</button></p>';
   }
+}
+
+function unfold(button) {
+  const p = $('.summary', body);
+  const open = button.getAttribute('aria-expanded') !== 'true';
+  p.textContent = open ? story.all : story.x;
+  p.classList.toggle('is-clamped', !open);
+  button.textContent = open ? 'Less' : 'More';
+  button.setAttribute('aria-expanded', String(open));
 }
 
 export function setTitle(f) {
   const h = $('.film-title', body);
-  if (h?.clientWidth) h.innerHTML = fitted(f.t, h.clientWidth, { min: f.t.length > 40 ? 34 : 42, max: 72 });
+  if (h?.clientWidth) h.innerHTML = fitted(f.t, h.clientWidth, { min: f.t.length > 40 ? 28 : 42, max: 72 });
 }
 
 function stepState(f) {
   const list = hooks.list();
   const i = list.findIndex(x => x.id === f.id);
-  sheet.querySelector('[data-step="-1"]').disabled = i <= 0;
-  sheet.querySelector('[data-step="1"]').disabled = i < 0 || i >= list.length - 1;
+  const back = sheet.querySelector('[data-step="-1"]'), on = sheet.querySelector('[data-step="1"]');
+  // A film from outside the list on screen has no neighbours to step to.
+  back.classList.toggle('is-out', i < 0);
+  on.classList.toggle('is-out', i < 0);
+  // Not `disabled`, which would drop the keyboard out of the film at either end.
+  back.setAttribute('aria-disabled', String(i <= 0));
+  on.setAttribute('aria-disabled', String(i < 0 || i >= list.length - 1));
 }
 
 export function showFilm(f) {
   const wasOpen = sheet.open;
   if (wasOpen && shownId === f.id) { stepState(f); return; }
+  closeTrailer();
   shownId = f.id;
   if (!wasOpen) {
     if (wide.matches) sheet.show(); else sheet.showModal();
     document.documentElement.classList.add('has-sheet');
     document.documentElement.classList.toggle('has-modal', !wide.matches);
   }
+  const onKeep = !!document.activeElement.closest('.sheet-keep'), inBody = body.contains(document.activeElement);
   $('.sheet-keep', sheet).innerHTML = keepWide(f);
   body.innerHTML = html(f);
+  if (onKeep) $('.keep-wide', sheet).focus();
+  else if (inBody) sheet.focus({ preventScroll: true });
+  if (!DB.ready) loadCredits().then(() => { if (shownId === f.id) $('.film-people', body).innerHTML = people(f); }, () => {});
   body.scrollTop = 0;
   setTitle(f);
   stepState(f);
@@ -99,6 +127,7 @@ export function showFilm(f) {
 
 export function hideFilm() {
   document.title = HOME_TITLE;
+  closeTrailer();
   if (!sheet.open) return false;
   sheet.close();
   shownId = '';
@@ -119,7 +148,7 @@ export function initFilm(h) {
   const step = d => {
     const list = hooks.list();
     const i = list.findIndex(x => x.id === shownId);
-    const next = list[i + d];
+    const next = i < 0 ? null : list[i + d];
     if (next) hooks.step(next.id);
   };
 
@@ -134,17 +163,21 @@ export function initFilm(h) {
     } else if (t.dataset.genre) hooks.filter({ g: [t.dataset.genre] });
     else if (t.dataset.person) hooks.filter({ cast: t.dataset.person });
     else if (t.dataset.studio) hooks.filter({ studio: [t.dataset.studio] });
-    else if ('allcast' in t.dataset) { t.closest('.names').classList.remove('is-cut'); t.parentElement.remove(); }
-    else if ('retry' in t.dataset) summary(DB.byId.get(shownId));
-    else if (t.classList.contains('summary-more')) {
-      const open = $('.summary', body).classList.toggle('is-clamped') === false;
-      t.textContent = open ? 'Less' : 'More';
-      t.setAttribute('aria-expanded', String(open));
-    }
+    else if ('allcast' in t.dataset) {
+      const names = t.closest('.names');
+      names.classList.remove('is-cut');
+      t.parentElement.remove();
+      $$('button', names)[8]?.focus();
+    } else if ('retry' in t.dataset) {
+      summary(DB.byId.get(shownId)).then(() => ($('.film-about [data-retry], .film-about .summary', body) || sheet).focus({ preventScroll: true }));
+    } else if (t.classList.contains('summary-more')) unfold(t);
   });
   sheet.addEventListener('cancel', e => { e.preventDefault(); hooks.close(); });
   document.addEventListener('keydown', e => {
     if (!sheet.open || e.defaultPrevented || e.target.matches('input, select, textarea')) return;
+    // A dialog over the film (filters, search) keeps its own keys.
+    const over = e.target.closest('dialog') || $('dialog:modal');
+    if (over && over !== sheet) return;
     if (e.key === 'Escape') { e.preventDefault(); hooks.close(); }
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && sheet.contains(e.target)) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); }
   });

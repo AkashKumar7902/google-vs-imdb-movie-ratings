@@ -1,6 +1,6 @@
 // The filter bar. Each button's label is its state; the same panels stack in a sheet
 // when the bar is narrow.
-import { DB, SORTS, LENGTHS, filtered, squeeze, find, slug } from './data.js';
+import { DB, SORTS, LENGTHS, filtered, squeeze, find, slug, studioNames } from './data.js';
 import { $, $$, esc, nf, icon, films } from './ui.js';
 import { S, CLEAR, anyFilter } from './state.js';
 
@@ -42,12 +42,13 @@ function yearPanel() {
 }
 
 function studioList() {
+  if (!DB.ready) return '<p class="none is-loading" aria-label="Loading"></p>';
   const counts = new Map();
   for (const f of filtered(S, 'studio')) for (const s of f.s) counts.set(s, (counts.get(s) || 0) + 1);
   const q = squeeze(studioQuery);
   const pool = q
-    ? DB.studios.filter(s => find(s.ix, q) >= 0)
-    : [...DB.studios].sort((a, b) => (counts.get(b.name) || 0) - (counts.get(a.name) || 0));
+    ? studioNames().filter(s => find(s.ix, q) >= 0)
+    : [...studioNames()].sort((a, b) => (counts.get(b.name) || 0) - (counts.get(a.name) || 0));
   const rows = [...S.studio, ...pool.map(s => s.name).filter(n => !S.studio.includes(n))].slice(0, Math.max(12, S.studio.length));
   if (!rows.length) return '<p class="none">No studio by that name</p>';
   return rows.map(n => `<label class="check${counts.get(n) ? '' : ' is-none'}"><input type="checkbox" data-k="s:${esc(n)}" data-studio="${esc(n)}"${S.studio.includes(n) ? ' checked' : ''}><span>${esc(n)}</span><small>${nf(counts.get(n) || 0)}</small></label>`).join('');
@@ -80,10 +81,12 @@ function paintBar(total) {
 <button type="button" class="facet facet-all${on ? ' is-on' : ''}" data-all data-k="all">Filters${on ? ` (${on})` : ''}</button>${anyFilter() ? '<button type="button" class="clear" data-clear data-k="clear">Clear</button>' : ''}`;
   $('.sort select', bar).value = S.sort;
   $('.sort', bar).classList.toggle('is-off', S.view === 'split');
-  $('.pick', bar).disabled = !total;
-  $('.pick', bar).innerHTML = total > 1 ? `<span class="pick-long">Pick one of </span><b>${nf(total)}</b>` : total ? 'Open the one film' : 'No films';
+  // With nothing to pick from, there is nothing to pick and no scores to name.
+  bar.classList.toggle('is-none', !total);
+  $('.pick', bar).innerHTML = total > 1 ? `<span class="pick-long">Pick one of </span><b>${nf(total)}</b>` : 'Open the one film';
   $('.count', bar).textContent = films(total);
-  if (focused) $(`[data-k="${CSS.escape(focused)}"]`, bar)?.focus({ preventScroll: true });
+  // Where the focused button is gone (Clear, a removed token), the first one left takes it.
+  if (focused) ($(`[data-k="${CSS.escape(focused)}"]`, bar) || $$('.token, .facet', bar).find(b => b.offsetParent))?.focus({ preventScroll: true });
 }
 
 function paintPop() {
@@ -95,28 +98,42 @@ function paintPop() {
   pop.setAttribute('aria-label', NAMES[open] || FACETS.find(f => f.key === open).name);
   pop.innerHTML = PANELS[open]('pop');
   pop.hidden = false;
+  // Never past the foot of the screen.
+  pop.style.maxHeight = '';
+  const below = innerHeight - pop.getBoundingClientRect().top - 12;
+  if (pop.offsetHeight > below) pop.style.maxHeight = Math.max(220, below) + 'px';
   const room = bar.clientWidth;
   pop.style.left = Math.max(0, Math.min(btn.getBoundingClientRect().left - bar.getBoundingClientRect().left, room - pop.offsetWidth)) + 'px';
-  if (keep) $(`[data-k="${CSS.escape(keep)}"]`, pop)?.focus({ preventScroll: true });
+  if (keep) refocus(pop, keep);
 }
 
-function paintSheet(total) {
+// A year box that gets the keyboard back is selected whole, ready to be typed over.
+function refocus(root, key) {
+  const el = $(`[data-k="${CSS.escape(key)}"]`, root);
+  el?.focus({ preventScroll: true });
+  if (el?.type === 'number') el.select();
+}
+
+function paintSheet(found) {
   if (!sheet.open) return;
   const body = $('.fsheet-body', sheet);
   const top = body.scrollTop;
   const keep = sheet.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+  const clear = $('.fsheet-clear', sheet), onClear = document.activeElement === clear;
   body.innerHTML = (S.view === 'split' ? '' : `<fieldset><legend>Sort</legend>${sortPanel()}</fieldset>`)
     + FACETS.map(f => `<fieldset><legend>${NAMES[f.key] || f.name}</legend>${PANELS[f.key]('sheet')}</fieldset>`).join('');
   body.scrollTop = top;
-  $('.fsheet-show', sheet).textContent = `Show ${films(total)}`;
-  $('.fsheet-clear', sheet).hidden = !anyFilter();
-  if (keep) $(`[data-k="${CSS.escape(keep)}"]`, sheet)?.focus({ preventScroll: true });
+  $('.fsheet-show', sheet).textContent = `Show ${films(found)}`;
+  clear.hidden = !anyFilter();
+  if (keep) refocus(sheet, keep);
+  else if (onClear && clear.hidden) $('.fsheet-x', sheet).focus();
 }
 
-export function paintFilters(total) {
+// total: films there are to pick from; found: films that pass the filters.
+export function paintFilters(total, found = total) {
   paintBar(total);
   paintPop();
-  paintSheet(total);
+  paintSheet(found);
 }
 
 export function shut() {
@@ -136,7 +153,8 @@ function change(e) {
     const box = t.closest('.range');
     const a = Math.min(hi, Math.max(lo, +$('[name=from]', box).value || lo));
     const b = Math.min(hi, Math.max(lo, +$('[name=to]', box).value || hi));
-    setYears(Math.min(a, b), Math.max(a, b));
+    // After the focus has moved on (to the other box, say): applying redraws both.
+    setTimeout(() => setYears(Math.min(a, b), Math.max(a, b)));
   }
 }
 
@@ -210,6 +228,7 @@ export function initFilters({ onApply, onPick }) {
       studioQuery = '';
       sheet.showModal();
       apply({});
+      $('.fsheet-x', sheet).focus();
       return;
     }
     if (e.target.closest('.pick')) return pick();
@@ -224,6 +243,13 @@ export function initFilters({ onApply, onPick }) {
   sheet.addEventListener('change', change);
   sheet.addEventListener('input', input);
   histogram(sheet);
+  // The button that opened the sheet has been redrawn since.
+  sheet.addEventListener('close', () => $('[data-all]', bar).focus({ preventScroll: true }));
+  // A popover the keyboard has left is put away, so that nothing is focused under it.
+  bar.addEventListener('focusout', e => {
+    const to = e.relatedTarget;
+    if (open && to && !pop.contains(to) && !to.matches(`[data-facet="${open}"]`)) shut();
+  });
   sheet.addEventListener('click', e => {
     if (e.target.closest('.fsheet-clear')) apply(CLEAR);
     else if (e.target.closest('.fsheet-show, .fsheet-x')) sheet.close();

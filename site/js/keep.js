@@ -1,6 +1,7 @@
 // Films kept for tonight: saved in this browser, shareable in the address,
 // shown as a ticket stub at the foot of the page.
 import { DB } from './data.js';
+import { S } from './state.js';
 import { $, $$, esc, art, icon, share, toast, filmUrl } from './ui.js';
 
 const KEY = 'double-bill:tonight';
@@ -55,6 +56,13 @@ function paintTray() {
     return `<li><a class="stub" href="${filmUrl(id)}" data-open data-id="${id}" aria-label="${esc(f.t)}" title="${esc(f.t)}">${art(f, { eager: true })}</a><button type="button" class="stub-x" data-keep="${id}" aria-pressed="true" aria-label="Remove ${esc(f.t)}">${icon('x', 12)}</button></li>`;
   }).join('');
   $('.tray-pick', tray).textContent = `Pick from ${ids.length}`;
+  paintPick();
+}
+
+// The kept films a pick could open: any but the one already open.
+const others = () => ids.filter(id => id !== S.f);
+export function paintPick() {
+  $('.tray-pick', tray).setAttribute('aria-disabled', String(!others().length));
 }
 
 export function toggle(id) {
@@ -88,11 +96,20 @@ export function initKeep(openFilm) {
   document.body.append(tray);
   paintTray();
 
-  $('.tray-pick', tray).addEventListener('click', () => open(ids[Math.floor(Math.random() * ids.length)]));
+  $('.tray-pick', tray).addEventListener('click', () => {
+    const from = others();
+    if (from.length) open(from[Math.floor(Math.random() * from.length)]);
+  });
   $('.tray-send', tray).addEventListener('click', () => share(`${location.origin}/?keep=${ids.join(',')}`, 'Films for tonight'));
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-keep]');
-    if (b) toggle(b.dataset.keep);
+    if (!b) return;
+    const id = b.dataset.keep, at = $$('.stub-x', tray).indexOf(b);
+    toggle(id);
+    if (at < 0) return;
+    // The stub is gone: the next one, or wherever the film can be kept again.
+    const left = $$('.stub-x', tray);
+    (left[Math.min(at, left.length - 1)] || $('dialog[open] .keep-wide') || $(`.wall [data-keep="${id}"]`) || $('.wall .tile-link'))?.focus({ preventScroll: true });
   });
   addEventListener('storage', e => {
     if (e.key !== KEY) return;

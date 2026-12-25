@@ -25,12 +25,36 @@
 <link rel="preload" href="/fonts/bevan-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/data/films.json" as="fetch" crossorigin>
 <link rel="stylesheet" href="/css/styles.css">
-<script type="module" src="/js/app.js"></script>
+<link rel="modulepreload" href="/js/data.js">
+<link rel="modulepreload" href="/js/ui.js">
+<link rel="modulepreload" href="/js/state.js">
+<link rel="modulepreload" href="/js/wall.js">
+<link rel="modulepreload" href="/js/search.js">
+<link rel="modulepreload" href="/js/filters.js">
+<link rel="modulepreload" href="/js/film.js">
+<link rel="modulepreload" href="/js/split.js">
+<link rel="modulepreload" href="/js/chart.js">
+<link rel="modulepreload" href="/js/keep.js">
+<link rel="modulepreload" href="/js/bill.js">
+<script>
+// A script that did not arrive leaves the page empty: say so instead.
+function noApp() {
+  const show = () => {
+    const box = document.getElementById('failed');
+    document.documentElement.classList.add('is-failed');
+    box.hidden = false;
+    box.querySelector('button').onclick = () => location.reload();
+  };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', show);
+  else show();
+}
+</script>
+<script type="module" src="/js/app.js" onerror="noApp()"></script>
 </head>
 <body>
 <header class="head">
-<a class="wordmark" href="/">Double Bill</a>
 <nav class="views" aria-label="Views"><a href="/" data-view="films" aria-current="page">Films</a><a href="/?view=split" data-view="split">Google vs IMDb</a></nav>
+<a class="wordmark" href="/">Double Bill</a>
 <div class="head-end"></div>
 </header>
 <main>
@@ -39,10 +63,10 @@
 <section class="marquee" id="marquee" aria-label="Find a film"></section>
 <div id="barmark"></div>
 <div class="bar" id="bar"></div>
-<section id="films" aria-label="Films">
+<section id="films" aria-label="Films" tabindex="-1">
 <div class="wall is-loading" id="wall"></div>
 <div class="nothing" id="empty" hidden><p class="nothing-head">Nothing on the bill</p><button type="button" class="btn">Clear filters</button></div>
-<div class="nothing" id="failed" hidden><p class="nothing-head">The films did not load</p><button type="button" class="btn">Try again</button></div>
+<div class="nothing" id="failed" role="alert" hidden><p class="nothing-head">The films did not load</p><button type="button" class="btn">Try again</button></div>
 </section>
 <section id="split" aria-label="Google vs IMDb" hidden></section>
 </main>

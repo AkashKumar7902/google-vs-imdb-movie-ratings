@@ -28,35 +28,85 @@ export function find(ix, q) {
   return -1;
 }
 
-export const DB = { films: [], byId: new Map(), genres: [], years: [2000, 2024], people: [], studios: [], both: [], sortedIr: [], sortedGr: [] };
+// What was typed, as one run of letters and as separate words.
+export const query = typed => ({ q: squeeze(typed), words: typed.split(/\s+/).map(squeeze).filter(Boolean) });
 
-export async function load() {
-  const res = await fetch('/data/films.json');
+// 2 where the run begins a word of the name, 1 where each typed word does, else 0.
+export function score(ix, { q, words }) {
+  if (find(ix, q) >= 0) return 2;
+  return words.length > 1 && words.every(w => find(ix, w) >= 0) ? 1 : 0;
+}
+
+export const DB = { films: [], byId: new Map(), genres: [], years: [2000, 2024], both: [], sortedIr: [], sortedGr: [], ready: false };
+
+async function json(url) {
+  const res = await fetch(url);
   if (!res.ok) throw new Error(res.status);
-  const json = await res.json();
-  const people = new Map(), studios = new Map();
-  json.films.forEach((f, i) => {
+  return res.json();
+}
+
+let core, credits;
+export const load = () => (core ||= json('/data/films.json').then(({ films, genres }) => {
+  films.forEach((f, i) => {
     f.n = i; // position in the popularity order
-    f._t = index(f.t);
     f.gap = f.gp == null ? null : f.gp - f.ip;
     DB.byId.set(f.id, f);
+  });
+  DB.films = films;
+  DB.genres = genres;
+  DB.years = films.reduce((r, f) => [Math.min(r[0], f.y), Math.max(r[1], f.y)], [9999, 0]);
+  DB.both = films.filter(f => f.gp != null);
+  DB.sortedIr = DB.both.map(f => f.ir).sort((a, b) => a - b);
+  DB.sortedGr = DB.both.map(f => f.gr).sort((a, b) => a - b);
+}));
+
+// Cast and studios travel apart from the films, so that the posters need not wait
+// for them. DB.ready says they have arrived.
+export const loadCredits = () => (credits ||= Promise.all([json('/data/credits.json'), load()]).then(([rows]) => {
+  for (const f of DB.films) [f.c, f.s] = rows[f.id];
+  DB.ready = true;
+}));
+
+// The search indexes are built the first time something is looked for.
+export const titleIx = f => (f._t ||= index(f.t));
+
+let people, studios;
+export function peopleList() {
+  if (people) return people;
+  const by = new Map();
+  for (const f of DB.films) {
     f._c = f.c.map(name => {
-      let p = people.get(name);
-      if (!p) people.set(name, p = { name, ix: index(name), n: 0, votes: 0 });
+      let p = by.get(name);
+      if (!p) by.set(name, p = { name, ix: index(name), n: 0, votes: 0 });
       p.n++;
       p.votes += f.iv || 0;
       return p;
     });
-    for (const s of f.s) studios.set(s, (studios.get(s) || 0) + 1);
-  });
-  DB.films = json.films;
-  DB.genres = json.genres;
-  DB.people = [...people.values()].sort((a, b) => b.votes - a.votes);
-  DB.studios = [...studios].map(([name, n]) => ({ name, n, ix: index(name) })).sort((a, b) => b.n - a.n);
-  DB.years = json.films.reduce((r, f) => [Math.min(r[0], f.y), Math.max(r[1], f.y)], [9999, 0]);
-  DB.both = json.films.filter(f => f.gp != null);
-  DB.sortedIr = DB.both.map(f => f.ir).sort((a, b) => a - b);
-  DB.sortedGr = DB.both.map(f => f.gr).sort((a, b) => a - b);
+  }
+  return (people = [...by.values()].sort((a, b) => b.votes - a.votes));
+}
+
+export function studioNames() {
+  if (studios) return studios;
+  const by = new Map();
+  for (const f of DB.films) for (const s of f.s) by.set(s, (by.get(s) || 0) + 1);
+  return (studios = [...by].map(([name, n]) => ({ name, n, ix: index(name) })).sort((a, b) => b.n - a.n));
+}
+
+// A link may carry another spelling of a name than the one the films now share.
+const RENAMED = { MGM: 'Metro-Goldwyn-Mayer' };
+function spelled(name, list) {
+  if (list.some(x => x.name === name)) return name;
+  const k = squeeze(RENAMED[name] || name);
+  return list.find(x => x.ix.k === k)?.name || name;
+}
+
+// Puts the names in the state into that spelling; true when one changed.
+export function respell(s) {
+  const was = JSON.stringify([s.cast, s.studio]);
+  if (s.cast && !DB.films.some(f => f.c.includes(s.cast))) s.cast = spelled(s.cast, peopleList());
+  if (s.studio.length) s.studio = [...new Set(s.studio.map(n => spelled(n, studioNames())))];
+  return JSON.stringify([s.cast, s.studio]) !== was;
 }
 
 // Mid-rank position (0-100) of a score among the films that carry both ratings.
@@ -74,7 +124,7 @@ export const slug = g => g.toLowerCase();
 export const LENGTHS = [['', 'Any'], ['90', 'Under 90 min'], ['120', 'Under 2 h'], ['long', '2 h or more']];
 const fitsLength = (rt, len) => rt != null && (len === 'long' ? rt >= 120 : rt < +len);
 
-export function matches(f, s, skip, q) {
+export function matches(f, s, skip, want) {
   if (skip !== 'g' && s.g.length && !f.g.some(g => s.g.includes(slug(g)))) return false;
   if (skip !== 'y' && s.y && (f.y < s.y[0] || f.y > s.y[1])) return false;
   if (skip !== 'len' && s.len && !fitsLength(f.rt, s.len)) return false;
@@ -85,17 +135,19 @@ export function matches(f, s, skip, q) {
     if (s.gr !== 'rated' && !(f.gr >= +s.gr)) return false;
   }
   if (s.cast && !f.c.includes(s.cast)) return false;
-  if (q && find(f._t, q) < 0 && !f._c.some(p => find(p.ix, q) >= 0)) return false;
+  if (want && !score(titleIx(f), want) && !f._c.some(p => score(p.ix, want))) return false;
   return true;
 }
 
 export function filtered(s, skip) {
-  const q = s.q ? squeeze(s.q) : '';
-  if (s.q && !q) return [];
-  return DB.films.filter(f => matches(f, s, skip, q));
+  const want = s.q ? query(s.q) : null;
+  if (want && !want.q) return [];
+  if (want) peopleList();
+  return DB.films.filter(f => matches(f, s, skip, want));
 }
 
 const num = v => (v == null ? -1 : v);
+const byTitle = new Intl.Collator('en', { numeric: true });
 export const SORTS = [['popular', 'Popular'], ['imdb', 'IMDb score'], ['google', 'Google score'], ['newest', 'Newest'], ['az', 'A to Z'], ['split', 'Most split']];
 
 export function ordered(s) {
@@ -111,7 +163,7 @@ export function ordered(s) {
       list.sort((a, b) => (b.y - a.y) || (a.n - b.n));
       break;
     case 'az':
-      list.sort((a, b) => a.t.localeCompare(b.t, 'en', { numeric: true }));
+      list.sort((a, b) => byTitle.compare(a.t, b.t));
       break;
     case 'split':
       list = list.filter(f => f.gap != null).sort((a, b) => (Math.abs(b.gap) - Math.abs(a.gap)) || (a.n - b.n));

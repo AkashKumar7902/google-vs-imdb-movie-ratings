@@ -1,22 +1,25 @@
-import { DB, load, ordered, filtered } from './data.js';
+import { DB, load, loadCredits, respell, ordered, filtered } from './data.js';
 import { $, $$, icon, DISPLAY } from './ui.js';
 import { S, read, href, listKey, CLEAR } from './state.js';
-import { initWall, showWall, refreshWall, mark, holdPlace, tileLink, current } from './wall.js';
+import { initWall, showWall, refreshWall, settle, mark, holdPlace, focusFilm, focusShown, current } from './wall.js';
 import { combobox } from './search.js';
 import { initFilters, paintFilters, shut } from './filters.js';
 import { initFilm, showFilm, hideFilm, setTitle } from './film.js';
 import { initSplit, showSplit, markSplit, splitOrder } from './split.js';
-import { initKeep } from './keep.js';
+import { initKeep, paintPick } from './keep.js';
 import { double } from './bill.js';
 
 const root = document.documentElement;
 const phone = matchMedia('(max-width: 699px)');
-let wallKey = '', splitKey = '', list = [], lastFilm = '', opener, finder;
+let wallKey = '', splitKey = '', listedKey = '', list = [], lastFilm = '', opener, finder;
 
 // The order the arrows in a film step through: whatever the reader is looking at.
 function stepList() {
   return S.view === 'films' ? current() : splitOrder();
 }
+
+// Names and studios are in the second data file; a list that turns on them waits for it.
+const needsCredits = () => !DB.ready && !!(S.view === 'split' || S.q || S.cast || S.studio.length);
 
 function render() {
   const split = S.view === 'split';
@@ -32,8 +35,16 @@ function render() {
     else a.removeAttribute('aria-current');
   });
 
+  $('#split').classList.toggle('is-loading', needsCredits());
+  if (needsCredits()) {
+    loadCredits().then(render, fail);
+    return;
+  }
+  $('#still')?.remove(); // a film page's own text, until the film can open over the wall
+  if (DB.ready && respell(S)) history.replaceState(history.state, '', href());
+
   const key = listKey();
-  list = ordered(S);
+  if (key !== listedKey) { listedKey = key; list = ordered(S); }
   if (!split) {
     $('#empty').hidden = list.length > 0;
     if (key !== wallKey) { wallKey = key; showWall(list, S); }
@@ -42,7 +53,8 @@ function render() {
     splitKey = key + S.by;
     showSplit(filtered(S));
   }
-  paintFilters(split ? list.filter(f => f.gap != null).length : list.length);
+  paintFilters(split ? list.filter(f => f.gap != null).length : list.length, list.length);
+  paintPick();
 
   const f = S.f && DB.byId.get(S.f);
   if (f) {
@@ -50,48 +62,97 @@ function render() {
     mark(f.id);
     if (split) markSplit(f.id);
     lastFilm = f.id;
-  } else if (hideFilm()) {
-    mark('');
-    markSplit('');
-    if (!split && lastFilm) tileLink(lastFilm)?.focus({ preventScroll: true });
-    else if (split && opener?.isConnected) opener.focus({ preventScroll: true });
+  } else {
+    const a = document.activeElement;
+    const inFilm = a === document.body || !!a.closest('#sheet');
+    if (hideFilm()) {
+      mark('');
+      markSplit('');
+      if (inFilm) giveBack();
+    }
   }
 }
 
+const focusOn = el => el?.focus({ preventScroll: true });
+
+// After a film closes the keyboard goes back to where it came from; on the wall,
+// to the film looked at last.
+function giveBack() {
+  const from = opener;
+  opener = null;
+  const usable = from && from !== document.body && from.isConnected && from.getClientRects().length > 0;
+  if (S.view === 'split') return focusOn(usable ? from : $(`#split [data-id="${lastFilm}"]`) || $('#split .stage'));
+  settle();
+  if (usable && !$('#wall').contains(from)) focusOn(from);
+  else if (!focusFilm(lastFilm, !!from)) focusShown();
+}
+
+// A new list replaces whatever was focused: the keyboard moves to its start.
+function toResults(pointer) {
+  if (S.view !== 'films') focusOn($('#bar .token') || $('#bar .facet.is-on'));
+  else if (pointer && list.length) focusOn($('#films'));
+  else if (list.length) focusFilm(list[0].id, true);
+  else focusOn($('#empty button'));
+}
+// Once the list is there; a failure to get it is reported by render().
+const thenResults = pointer => loadCredits().then(() => toResults(pointer), () => {});
+
 function go(patch, { push = false, state = null } = {}) {
   const url = href(patch);
-  if (push) history.pushState(state, '', url);
-  else history.replaceState(state ?? history.state, '', url);
+  if (push) {
+    history.replaceState({ ...history.state, y: scrollY }, ''); // Back returns to this place
+    history.pushState(state, '', url);
+  } else history.replaceState(state ?? history.state, '', url);
   read();
   render();
 }
 
-function openFilm(id) {
+function openFilm(id, from = document.activeElement) {
   holdPlace(id);
   if (S.f) go({ f: id });
   else {
-    opener = document.activeElement;
-    go({ f: id }, { push: true, state: { layer: true } });
+    opener = from;
+    go({ f: id }, { push: true, state: { layer: true, from: href({ f: '' }) } });
   }
 }
 
+// Back, while the entry underneath still shows this list; once the list has been
+// filtered or sorted under the film, what is on screen takes the film's entry.
 function closeFilm() {
   holdPlace(S.f);
-  if (history.state?.layer) history.back();
-  else go({ f: '' });
+  if (history.state?.layer && history.state.from === href({ f: '' })) history.back();
+  else go({ f: '' }, { state: {} });
 }
 
 // A new filter starts its results from the top.
-function applyFilter(patch) {
+function toTop() {
   const top = $('#barmark').offsetTop - (phone.matches ? 0 : $('.head').offsetHeight);
+  if (scrollY > top) scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+}
+function applyFilter(patch) {
   go(patch);
-  if (scrollY > top && Object.keys(patch).some(k => k !== 'by')) scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+  if (Object.keys(patch).some(k => k !== 'by')) toTop();
+}
+
+// A genre, name or studio chosen inside a film is a step of its own: Back returns
+// to the film.
+function filterFromFilm(patch) {
+  shut();
+  opener = null;
+  lastFilm = '';
+  hideFilm();
+  mark('');
+  markSplit('');
+  go({ ...CLEAR, ...patch, view: 'films', f: '' }, { push: true, state: {} });
+  toTop();
+  thenResults();
 }
 
 // A random film from those the filters leave, the well-known ones more often.
 let lastPick = '';
 function pick() {
-  const pool = (S.view === 'split' ? list.filter(f => f.gap != null) : list).filter(f => list.length < 2 || f.id !== lastPick);
+  const base = S.view === 'split' ? list.filter(f => f.gap != null) : list;
+  const pool = base.length > 1 ? base.filter(f => f.id !== (S.f || lastPick)) : base;
   if (!pool.length) return;
   const weight = f => Math.sqrt((f.iv || 0) + 100);
   let at = Math.random() * pool.reduce((t, f) => t + weight(f), 0);
@@ -101,10 +162,13 @@ function pick() {
 }
 
 const searchHooks = {
-  onFilm: id => { closeFinder(); openFilm(id); },
+  onFilm: (id, input) => {
+    closeFinder();
+    openFilm(id, finder.contains(input) ? document.activeElement : input);
+  },
   // A name or a word narrows whichever view is open.
-  onPerson: name => { closeFinder(); leaveFilm(); applyFilter({ ...CLEAR, cast: name }); },
-  onText: q => { closeFinder(); leaveFilm(); applyFilter({ ...CLEAR, q }); },
+  onPerson: (name, pointer) => { closeFinder(); leaveFilm(); applyFilter({ ...CLEAR, cast: name }); thenResults(pointer); },
+  onText: q => { closeFinder(); leaveFilm(); applyFilter({ ...CLEAR, q }); thenResults(); },
 };
 
 // Put an open film away before showing a new list.
@@ -115,14 +179,16 @@ function leaveFilm() {
   read();
   hideFilm();
   mark('');
+  markSplit('');
   lastFilm = '';
 }
 
-function openFinder() {
+function openFinder(typed = '') {
   finder.showModal();
   const input = $('input', finder);
-  input.value = '';
+  input.value = typed;
   input.focus();
+  if (typed) input.dispatchEvent(new Event('input'));
 }
 function closeFinder() { if (finder.open) finder.close(); }
 
@@ -142,7 +208,7 @@ function buildSearch() {
   const phoneBox = combobox(finder, { ...searchHooks, inline: true });
   finder.addEventListener('close', () => phoneBox.reset());
   $('.finder-x', finder).addEventListener('click', closeFinder);
-  $('.search-open').addEventListener('click', openFinder);
+  $('.search-open').addEventListener('click', () => openFinder());
 
   // On a phone the field on the page is a door to the full-screen search.
   const big = $('#marquee input');
@@ -150,11 +216,28 @@ function buildSearch() {
   phone.addEventListener('change', doorway);
   doorway();
   big.addEventListener('click', () => { if (phone.matches) openFinder(); });
+  big.addEventListener('keydown', e => {
+    if (!phone.matches || e.ctrlKey || e.metaKey || e.altKey) return;
+    const typed = e.key.length === 1 && e.key !== ' ' && e.key !== '/' ? e.key : '';
+    if (!typed && !['Enter', ' ', '/', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    openFinder(typed);
+  });
   return big;
+}
+
+// Tab order follows the screen: on a phone the wordmark leads the masthead and the
+// search field sits above the double bill; on wider screens both come second.
+function arrange() {
+  const head = $('.head'), views = $('.views'), mark = $('.wordmark'), top = $('#marquee'), seek = $('#marquee .seek');
+  if (phone.matches) { head.prepend(mark, views); top.prepend(seek); }
+  else { head.prepend(views, mark); top.append(seek); }
 }
 
 function wire() {
   const big = buildSearch();
+  arrange();
+  phone.addEventListener('change', arrange);
 
   document.addEventListener('click', e => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -177,7 +260,17 @@ function wire() {
     }
   });
 
-  addEventListener('popstate', () => { shut(); read(); render(); });
+  addEventListener('popstate', () => {
+    const was = S.view;
+    shut();
+    read();
+    render();
+    // Another view, or a film that was left for a list: back to where it was.
+    if ((S.view !== was || S.f) && history.state?.y != null) {
+      settle();
+      scrollTo({ top: history.state.y, behavior: 'instant' });
+    }
+  });
   document.addEventListener('keydown', e => {
     if (e.key !== '/' || e.ctrlKey || e.metaKey || e.target.matches('input, select, textarea')) return;
     e.preventDefault();
@@ -213,6 +306,19 @@ function wire() {
   });
 }
 
+// The data did not arrive: say so, and offer to try again.
+function fail(err) {
+  console.warn(err);
+  $$('dialog[open]').forEach(d => d.close());
+  root.classList.remove('has-sheet', 'has-modal');
+  root.classList.add('is-failed');
+  $('#films').hidden = false;
+  $('#split').hidden = true;
+  $('#empty').hidden = true;
+  $('#failed').hidden = false;
+  $('#failed button').onclick = () => location.reload();
+}
+
 async function start() {
   // The wall keeps its own place: the browser's saved offsets are for another width.
   history.scrollRestoration = 'manual';
@@ -220,25 +326,26 @@ async function start() {
   // Lettering is measured before it is set; a face that fails to load only changes the look.
   const faces = Promise.all([DISPLAY, '"Bevan"', '"Archivo Narrow"'].map(f => document.fonts.load(`20px ${f}`))).catch(err => console.warn(err));
   try {
-    await load();
+    const films = load();
+    if (needsCredits()) loadCredits().catch(() => {}); // side by side; render() reports it
+    await films;
     await faces;
   } catch (err) {
-    console.warn(err);
-    root.classList.add('is-failed');
-    $('#failed').hidden = false;
-    $('#failed button').addEventListener('click', () => location.reload());
+    fail(err);
     return;
   }
   initKeep(openFilm);
   read();
   initWall();
   initFilters({ onApply: applyFilter, onPick: pick });
-  initSplit({ apply: applyFilter, open: openFilm });
-  initFilm({ list: stepList, step: openFilm, close: closeFilm, filter: patch => { leaveFilm(); applyFilter({ ...CLEAR, ...patch, view: 'films' }); } });
+  initSplit({ apply: applyFilter, open: openFilm, films: () => { go({ view: 'films' }, { push: true }); scrollTo({ top: 0, behavior: 'instant' }); toResults(); } });
+  initFilm({ list: stepList, step: openFilm, close: closeFilm, filter: filterFromFilm });
   wire();
-  $('#empty button').addEventListener('click', () => applyFilter(CLEAR));
+  $('#empty button').addEventListener('click', () => { applyFilter(CLEAR); thenResults(); });
   root.classList.add('js');
   render();
+  // The rest of the data follows the first screen; then whatever was waiting is filled in.
+  loadCredits().then(render, fail);
 }
 
 start();

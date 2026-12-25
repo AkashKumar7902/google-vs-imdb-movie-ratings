@@ -4,6 +4,8 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const nf = n => n.toLocaleString('en-US');
 export const one = v => v.toFixed(1);
+// A percentile rank as "above n% of films".
+export const above = pct => Math.min(99, Math.max(1, Math.round(pct)));
 export const films = n => `${nf(n)} ${n === 1 ? 'film' : 'films'}`;
 export const filmUrl = id => `/film/${id}`;
 

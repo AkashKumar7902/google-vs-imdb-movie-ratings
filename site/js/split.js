@@ -1,7 +1,7 @@
 // Google vs IMDb: a scoreline, the histogram, each side's champions, and who leans which way.
 import { DB, filtered, slug, LENGTHS } from './data.js';
 import { $, $$, esc, nf, art, icon, share, films as plural, filmUrl } from './ui.js';
-import { S, CLEAR } from './state.js';
+import { S, CLEAR, href } from './state.js';
 import { createChart, sideOf, pair, spoken } from './chart.js';
 
 // A champion needs a real audience on both sides.
@@ -65,9 +65,12 @@ function paintScore() {
   $('.agreed b', root).textContent = nf(t.a);
   const h = $('.score h2', root), text = title();
   h.textContent = text;
+  $('.score', root).setAttribute('aria-label', text);
   h.classList.toggle('is-long', text.length > 14);
   h.classList.toggle('is-longer', text.length > 30);
-  $$('.preset', root).forEach((b, i) => b.setAttribute('aria-pressed', String(isNow({ ...CLEAR, ...PRESETS[i].patch }))));
+  $$('.preset', root).forEach((b, i) => b.setAttribute('aria-pressed', String(isNow({ ...NO_GROUP, ...PRESETS[i].patch }))));
+  // A pressed group already names what is shown, unless years, length or a score narrow it.
+  h.classList.toggle('sr', !!$('.preset[aria-pressed="true"]', root) && !(S.y || S.len || S.imdb || S.gr));
 }
 
 function champion(f, lead) {
@@ -138,11 +141,18 @@ function paintLeans() {
 }
 
 export function showSplit(list) {
+  const presets = $('.presets', root);
+  if (!presets.childElementCount) presets.innerHTML = buildPresets(); // needs cast and studios
   set = list.filter(f => f.gap != null);
   const key = set.map(f => f.n).join(',') + '|' + title();
   const narrowing = JSON.stringify([S.y, S.len, S.imdb, S.gr, S.by, S.cast, S.g, S.studio, S.q]);
   $('.split-none', root).hidden = set.length > 0;
   $('.split-body', root).hidden = !set.length;
+  // Films there may be, only none with a Google score to set against IMDb's.
+  $('.split-none .nothing-head', root).textContent = list.length ? 'No Google scores' : '0 films';
+  const see = $('[data-see]', root);
+  see.hidden = !list.length;
+  see.textContent = `See ${plural(list.length)}`;
   if (!set.length) { filmsKey = leanKey = ''; chart.show([]); return; }
   if (key !== filmsKey) {
     filmsKey = key;
@@ -165,10 +175,10 @@ export const splitOrder = () => chart.order();
 export function initSplit(hooks) {
   apply = hooks.apply;
   root = $('#split');
-  root.innerHTML = `<div class="split-none" hidden><p class="nothing-head">0 films</p><button type="button" class="btn" data-clear>Clear</button></div>
+  root.innerHTML = `<div class="split-none" hidden><p class="nothing-head"></p><button type="button" class="btn" data-see></button> <button type="button" class="btn btn-frame" data-clear>Clear</button></div>
 <div class="split-body">
-<ul class="presets" aria-label="Groups">${buildPresets()}</ul>
-<div class="score">
+<ul class="presets" aria-label="Groups"></ul>
+<div class="score" role="group" tabindex="-1">
 <p class="side side-i"><b></b><span>IMDb liked it more</span></p>
 <div class="score-mid"><h2></h2><p class="agreed"><span><b></b> agreed</span><button type="button" class="share-split">${icon('share', 16)}<span>Share</span></button></p></div>
 <p class="side side-g"><b></b><span>Google liked it more</span></p>
@@ -188,16 +198,30 @@ export function initSplit(hooks) {
 
   root.addEventListener('click', e => {
     const preset = e.target.closest('[data-preset]');
-    if (preset) return apply({ ...CLEAR, ...PRESETS[+preset.dataset.preset].patch });
+    if (preset) return apply({ ...NO_GROUP, ...PRESETS[+preset.dataset.preset].patch });
     const lean = e.target.closest('[data-lean]');
     if (lean) {
       const kind = KINDS.find(k => k.key === S.by) || KINDS[0];
       const on = lean.getAttribute('aria-pressed') === 'true';
-      return apply({ ...NO_GROUP, ...(on ? {} : kind.patch(lean.dataset.lean)) });
+      apply({ ...NO_GROUP, ...(on ? {} : kind.patch(lean.dataset.lean)) });
+      // From the keyboard, follow the page up to the result it changed.
+      if (e.detail === 0 && set.length) $('.score', root).focus({ preventScroll: true });
+      return;
     }
-    if (e.target.closest('.share-split')) return share(location.href, `Google vs IMDb: ${title()}`);
-    if (e.target.closest('.duel-more')) { shown += 6; paintChampions(); return; }
-    if (e.target.closest('[data-clear]')) apply(CLEAR);
+    if (e.target.closest('.share-split')) return share(location.origin + href({ f: '' }), `Google vs IMDb: ${title()}`);
+    if (e.target.closest('.duel-more')) {
+      const had = shown;
+      shown += 6;
+      paintChampions();
+      // The button has run out: the keyboard goes to the first of the new rows.
+      if ($('.duel-more', root).hidden) $$('.corner:not([hidden])', root).map(c => $$('.champ', c)[had]).find(Boolean)?.focus();
+      return;
+    }
+    if (e.target.closest('[data-see]')) return hooks.films();
+    if (e.target.closest('[data-clear]')) {
+      apply(CLEAR);
+      $('.preset[aria-pressed="true"]', root)?.focus({ preventScroll: true });
+    }
   });
   $('.kinds', root).addEventListener('change', e => apply({ by: e.target.value }));
 }

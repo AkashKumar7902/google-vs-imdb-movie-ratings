@@ -8,6 +8,7 @@ export const sideOf = f => (f.gap > NEAR ? 'g' : f.gap < -NEAR ? 'i' : 'a');
 
 const BILLS = 8, POSTERS = 440;
 const TOP = 34; // room for the "Typical film" marker
+const SIDES = { i: 'IMDb liked more', a: 'Agreed', g: 'Google liked more' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(hover: none)');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,7 +29,7 @@ export function createChart(root, { onOpen }) {
 <p class="sr say" aria-live="polite"></p>`;
   const stage = $('.stage', root), canvas = $('canvas', root), marks = $('.marks', root), band = $('.band', root);
   const zero = $('.zero', root), typical = $('.typical', root), ring = $('.sel', root), opened = $('.opened', root), tip = $('.tip', root);
-  const agreedAt = $('.agreed-at', root), slice = $('.slice', root), say = $('.say', root);
+  const foot = $('.stage-foot', root), agreedAt = $('.agreed-at', root), slice = $('.slice', root), say = $('.say', root);
   const ctx = canvas.getContext('2d');
 
   let films = [];       // ordered from most IMDb to most Google
@@ -36,7 +37,7 @@ export function createChart(root, { onOpen }) {
   let cols = new Map(); // column (or row) key to its items
   let at = new Map();   // film id to item
   let mode = 'bricks', turned = false, W = 0, H = 0, colW = 0, colN = 0;
-  let selected = null, openId = '', raf = 0, colors = null, hanging = false, last = '';
+  let selected = null, openId = '', raf = 0, colors = null, hanging = false, last = '', sections = [];
 
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const palette = () => colors || (colors = { i: css('--color-ink'), g: css('--color-accent'), a: css('--color-agreed') });
@@ -119,21 +120,29 @@ export function createChart(root, { onOpen }) {
     return g => ((g - lo) / (hi - lo)) * (W - w) + w / 2;
   }
 
-  // The same, turned on its side for a phone: IMDb's favourites at the top.
+  // The same, turned on its side for a phone: IMDb's favourites at the top, in three
+  // named sections. Each visual row is one column of the keyboard's grid.
   function layRows() {
-    const rail = 16;
+    const rail = 16, head = 30;
     const want = films.length <= 90 ? 46 : films.length <= 200 ? 38 : 31;
     const per = Math.floor((W - rail + 4) / (want + 4));
     const w = (W - rail - (per - 1) * 4) / per, h = w * 1.5;
-    group(binner(10, 9));
-    let y = 0;
-    for (const k of [...cols.keys()].sort((a, b) => a - b)) {
-      const list = cols.get(k);
-      list.sort((a, b) => a.f.gap - b.f.gap || a.f.n - b.f.n);
-      list.forEach((p, i) => Object.assign(p, { x: rail + (i % per) * (w + 4), y: y + Math.floor(i / per) * (h + 4), w, h }));
-      y += Math.ceil(list.length / per) * (h + 4) + 10;
+    cols = new Map();
+    sections = [];
+    let y = 0, row = 0;
+    for (const side of ['i', 'a', 'g']) {
+      const list = films.filter(f => sideOf(f) === side);
+      if (!list.length) continue;
+      const top = y;
+      y += head;
+      for (let i = 0; i < list.length; i += per, row++) {
+        cols.set(row, list.slice(i, i + per).map((f, j) => ({ f, col: row, x: rail + j * (w + 4), y, w, h })));
+        y += h + 4;
+      }
+      sections.push({ side, top, foot: y - 4 });
+      y += 22;
     }
-    H = Math.ceil(y - 10);
+    H = Math.ceil(y - 26);
   }
 
   const median = () => films[films.length >> 1];
@@ -193,6 +202,7 @@ export function createChart(root, { onOpen }) {
   }
 
   function draw(animate) {
+    const held = marks.contains(document.activeElement) ? document.activeElement.dataset.id : '';
     const from = animate && !still.matches ? new Map(items.map(p => [p.f.id, p])) : null;
     clear();
     W = stage.clientWidth;
@@ -240,6 +250,7 @@ export function createChart(root, { onOpen }) {
     zero.hidden = !xOf;
     typical.hidden = !xOf;
     agreedAt.hidden = !xOf;
+    foot.hidden = mode === 'bills'; // nothing is placed by rank when the films are set out as bills
     if (xOf) {
       const x = xOf(0), m = xOf(median().gap);
       zero.style.left = agreedAt.style.left = x + 'px';
@@ -248,15 +259,11 @@ export function createChart(root, { onOpen }) {
     }
     band.hidden = true;
     if (turned) {
-      // A spine down the side in the three colours, with the typical film marked on it.
-      const spans = ['i', 'a', 'g'].map(s => {
-        const of = items.filter(p => sideOf(p.f) === s);
-        return of.length ? `<i class="spine spine-${s}" style="top:${Math.min(...of.map(p => p.y))}px;height:${Math.max(...of.map(p => p.y + p.h)) - Math.min(...of.map(p => p.y))}px"></i>` : '';
-      }).join('');
-      const mid = at.get(median().id);
-      marks.insertAdjacentHTML('beforeend', `${spans}<i class="spine-mid" role="img" aria-label="Typical film" style="top:${mid.y + mid.h / 2}px"></i>`);
+      // Each section under its own name, with a spine in its colour down the side.
+      marks.insertAdjacentHTML('beforeend', sections.map(s => `<h3 class="turn-head turn-${s.side}" style="top:${s.top}px">${SIDES[s.side]}</h3><i class="spine spine-${s.side}" style="top:${s.top}px;height:${s.foot - s.top}px"></i>`).join(''));
     }
     placeOpened();
+    if (held) $(`[data-id="${held}"]`, marks)?.focus({ preventScroll: true });
   }
 
   function placeOpened() {
